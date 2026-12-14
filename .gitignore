@@ -1,0 +1,14 @@
+# Never commit or share real keys (matches .env in any folder)
+.env
+
+# Python clutter
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editor / OS clutter
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
