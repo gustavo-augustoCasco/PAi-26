@@ -1,0 +1,111 @@
+# merge_resolver — backbone of the conflict-resolution model
+
+PAi 26 THALES · Frente B · 22/11/2026
+
+Training, validation and test code for the model that resolves Python merge conflicts
+(sections 8 and 9 of the project specification). The model itself is a placeholder:
+`DummyResolver`, a tiny byte-level network. A real model replaces it with one flag.
+
+**Status.** The parts without PyTorch (`data.py`, `scoring.py`, `evaluate.py`, `baselines.py`,
+`api_model.py`) are tested, including on the 7 221 blocks of dataset B; `api_model.py` only against a
+local stand-in server, never a real provider. The PyTorch parts (`model.py`, `train.py`) have
+**not been run**: PyTorch was not available where this was written. `HFResolver` has not been run either.
+
+## Layout
+
+| File | Role | Needs PyTorch |
+| --- | --- | --- |
+| `merge_resolver/data.py` | Reads the dataset JSONL files; one `Example` per conflict block | no |
+| `merge_resolver/scoring.py` | The 3 automatic checks, the 6 categories, the reward, the metrics | no |
+| `merge_resolver/evaluate.py` | Validation and test: generate, classify, report | no (the model does) |
+| `merge_resolver/baselines.py` | Reference strategies without AI: keep left, keep right, both, base, abstain | no |
+| `merge_resolver/api_model.py` | A hosted model behind an OpenAI-compatible API (free tier or local server) | no |
+| `merge_resolver/model.py` | `ResolverModel` interface, `DummyResolver`, `HFResolver` | yes |
+| `merge_resolver/train.py` | GRPO and SFT training, periodic validation, checkpoints | yes |
+| `tests/test_backbone.py` | Tests of data, scoring and evaluation | no |
+
+## Swapping the model
+
+Everything talks to the `ResolverModel` interface (`model.py`):
+
+| Method | What it does |
+| --- | --- |
+| `encode_prompt(prompt)` | Prompt to token ids, chat template included |
+| `encode_response(text)` | Answer to token ids, ending with `eos_id` |
+| `decode(ids)` | Token ids to text |
+| `forward(input_ids, attention_mask)` | Next-token logits `[batch, time, vocab]` |
+| `generate(prompts, num_samples, max_new_tokens, temperature)` | Answers; a default loop built on `forward` is provided |
+
+```
+--model dummy                  # fictitious model, CPU
+--model hf:<model name>        # Hugging Face model + LoRA adapters (HFResolver)
+--model api:<model name>       # hosted model, evaluation only (needs --api-base and LLM_API_KEY)
+--model baseline:<strategy>    # left, right, both, base or abstain, evaluation only
+```
+
+Any other model: subclass `ResolverModel`, implement the four first methods, add it to `build_model`.
+
+## Running
+
+```
+# training with validation every N steps (quick settings for the fictitious model)
+python -m merge_resolver.train --mode grpo --model dummy --data "dataset_B.part*.jsonl.gz" \
+       --out-dir runs/debug --limit 32 --max-steps 4 --group-size 4 --max-new-tokens 64 \
+       --eval-every 2 --eval-examples 8
+
+# supervised control, same data and validation
+python -m merge_resolver.train --mode sft --model dummy --data "dataset_B.part*.jsonl.gz" --out-dir runs/sft
+
+# test
+python -m merge_resolver.evaluate --model dummy --checkpoint runs/debug/best.pt \
+       --data "source_A/*.jsonl.gz" --out runs/debug/test_report.json
+
+# reference strategy, no PyTorch needed
+python -m merge_resolver.evaluate --model baseline:left --data "dataset_B.part*.jsonl.gz" \
+       --partition validation --out runs/left.json
+
+# hosted model on a random sample of 200 validation blocks (public data only)
+export LLM_API_KEY=...
+python -m merge_resolver.evaluate --model api:<model name> --api-base <provider URL> \
+       --data "dataset_B.part*.jsonl.gz" --partition validation --sample 200 \
+       --requests-per-minute 20 --cache runs/api_cache.jsonl --out runs/llm.json
+
+# tests
+python -m pytest tests -q
+```
+
+- **Train**: partition `train` of dataset B.
+- **Validation**: partition `validation` of dataset B (other repositories than train). It picks the
+  checkpoint (`best.pt`, highest net score).
+- **Test**: a separate file with the same fields (sources A and C). It does not exist yet, and must
+  never be used to choose a setting.
+
+A run writes `config.json`, `log.jsonl` (one line per step and per validation), `best.pt`, `last.pt`.
+
+## What is implemented
+
+| Element | Value | Where |
+| --- | --- | --- |
+| Checks | one code block, context unchanged, valid Python | `scoring.run_checks` |
+| Categories | text / normalized / AST identical, conflict kept, different, invalid | `scoring.classify` |
+| Reward | format 1 + {1.0, 0.5, 0.1, 0 or −μ} − syntax penalty | `scoring.reward` |
+| Metrics | shares, precision, net score with λ, trivial vs non-trivial | `scoring.summarize`, `evaluate.evaluate` |
+| GRPO | G = 16, temperature 0.9, ε = 0.2, β = 0, loss divided by the tokens of the step | `train.grpo_step` |
+| SFT | cross-entropy on the answer tokens only, prompt masked | `train.sft_step` |
+| Optimiser | AdamW, learning rate 5e-5, 30 warm-up steps | `train.train` |
+| Real model | 4-bit base, LoRA rank and alpha 128 | `model.HFResolver` |
+
+## Choices
+
+- **λ = 2 and μ = 0**, decided on 22/11/2026 (`--lam 2.0`, `--mu 0.0`, the defaults).
+- **Syntax check with `ast.parse`, not `compile()`**: `compile()` refuses a bare `return` in a fragment
+  cut out of a function. The check applies only when the reference parses on its own, which is the
+  case for 2 694 of the 7 221 blocks of dataset B (37 %).
+- **Code block**: the answer is read from the first to the last fence line, so code containing ```
+  is handled. An answer with several blocks fails the context check.
+- **Prompt length** is not enforced by default (`--max-prompt-tokens 0`): the fictitious model counts
+  bytes, not tokens. Set 512 with the real model.
+
+## Not included yet
+
+Word-level pre-merge without AI, search for similar past conflicts, the CLI, paged 8-bit AdamW.
