@@ -16,7 +16,9 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -27,6 +29,15 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PR_REFSPEC = "+refs/pull/*/head:refs/remotes/origin/pr/*"
 log_lock = threading.Lock()
+
+
+def remove_tree(path: Path) -> None:
+    """Delete a directory, including Git's read-only pack files (plain rmtree fails on them on Windows)."""
+    def make_writable_and_retry(func, p, _exc):
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+    if path.exists():
+        shutil.rmtree(path, onexc=make_writable_and_retry)
 
 
 def run(cmd, timeout):
@@ -50,8 +61,8 @@ def process(full_name: str, args) -> dict:
     if (shard / "DONE").exists():
         entry["outcome"] = "already_done"
         return entry
-    shutil.rmtree(shard, ignore_errors=True)
-    shutil.rmtree(clone, ignore_errors=True)
+    remove_tree(shard)
+    remove_tree(clone)
     try:
         ok, entry["clone_s"], err = run(["git", "clone", "--bare", "--quiet", url, str(clone)],
                                         args.clone_timeout)
@@ -68,6 +79,7 @@ def process(full_name: str, args) -> dict:
                "--out", str(shard), "--source", "B", "--skip-clean-merges",
                "--max-merges", str(args.max_merges),
                "--max-blocks-per-repo", str(args.max_blocks_per_repo),
+               "--max-located-per-repo", str(args.max_located_per_repo),
                "--max-seconds", str(args.mine_seconds)]
         ok, entry["mine_s"], err = run(cmd, args.mine_seconds + 300)
         if not ok:
@@ -79,7 +91,7 @@ def process(full_name: str, args) -> dict:
         (shard / "DONE").write_text("ok\n")
         return entry
     finally:
-        shutil.rmtree(clone, ignore_errors=True)
+        remove_tree(clone)
 
 
 def main():
@@ -92,6 +104,8 @@ def main():
     ap.add_argument("--jobs", type=int, default=5)
     ap.add_argument("--max-merges", type=int, default=4000)
     ap.add_argument("--max-blocks-per-repo", type=int, default=50)
+    ap.add_argument("--max-located-per-repo", type=int, default=0,
+                    help="stop a repository once this many blocks have a located resolution (0 = no limit)")
     ap.add_argument("--clone-timeout", type=int, default=300)
     ap.add_argument("--pr-timeout", type=int, default=180)
     ap.add_argument("--mine-seconds", type=int, default=300)

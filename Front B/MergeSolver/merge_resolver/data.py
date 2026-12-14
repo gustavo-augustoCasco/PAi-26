@@ -26,8 +26,11 @@ PROMPT_INSTRUCTION = (
 )
 
 
-def _lines(text: str | None) -> list[str]:
-    return text.split("\n") if text else []
+def _lines(value) -> list[str]:
+    """Lines of a code field: stored as a list of lines (current dataset) or a joined string."""
+    if isinstance(value, list):
+        return list(value)
+    return value.split("\n") if value else []
 
 
 @dataclass
@@ -87,7 +90,7 @@ class Example:
             repo=rec.get("repo", ""),
             source=rec.get("source", ""),
             resolution_kind=rec.get("resolution_kind"),
-            meta={k: rec[k] for k in ("merge_url", "file", "partition", "on_default_branch") if k in rec},
+            meta={k: rec[k] for k in ("merge_url", "file", "file_type", "on_default_branch") if k in rec},
         )
 
 
@@ -109,16 +112,15 @@ def usable(rec: dict) -> bool:
 class ConflictDataset:
     """Blocks read from one or several JSONL files.
 
-        data = ConflictDataset("../dataset/blocks_*.jsonl")           # every usable block
-        old  = ConflictDataset("../dataset/blocks_*.jsonl", original_subset=True)  # the 7 221
+        data = ConflictDataset("../dataset/blocks_*.jsonl")                    # every block
+        some = ConflictDataset("../dataset/blocks_*.jsonl", repos={"scipy/scipy"})
 
-    original_subset keeps only the blocks that passed every filter of the first
-    extraction (status "pending"), several of which were only needed when the plan
-    was to train a model (prompt under 512 tokens, at most 30 blocks per repository...).
+    Front B/dataset only holds usable blocks; the usable() check matters for
+    other files, such as raw output of extract_conflicts.py.
     """
 
-    def __init__(self, pattern: str, partition: str | None = None, limit: int | None = None,
-                 default_branch_only: bool = False, original_subset: bool = False):
+    def __init__(self, pattern: str, limit: int | None = None, default_branch_only: bool = False,
+                 repos: set[str] | None = None):
         paths = sorted(glob.glob(pattern))
         if not paths:
             raise FileNotFoundError(f"no file matches {pattern!r}")
@@ -134,9 +136,7 @@ class ConflictDataset:
                     if not usable(rec):
                         self.skipped += 1
                         continue
-                    if original_subset and rec.get("status", "pending") != "pending":
-                        continue
-                    if partition and rec.get("partition") != partition:
+                    if repos and rec.get("repo") not in repos:
                         continue
                     if default_branch_only and not rec.get("on_default_branch"):
                         continue

@@ -32,8 +32,7 @@ RESOLUTION = '''    remise = Decimal("0")
     if client.coupon:
         remise += client.coupon.montant'''
 RECORD = {
-    "id": "demo:0", "repo": "demo/factures", "source": "D", "status": "pending",
-    "partition": "validation", "resolution_kind": "other",
+    "id": "demo:0", "repo": "demo/factures", "source": "D", "resolution_kind": "other",
     "context_before": BEFORE, "left": LEFT, "base": BASE, "right": RIGHT,
     "context_after": AFTER, "resolution": RESOLUTION,
 }
@@ -105,7 +104,7 @@ class KeepLeft:
 
 def test_dataset_and_evaluation(tmp_path):
     path = tmp_path / "blocks.jsonl.gz"
-    rejected = {"status": "rejected", "partition": None}
+    rejected = {"status": "rejected"}
     with gzip.open(path, "wt", encoding="utf-8") as f:
         f.write(json.dumps(RECORD) + "\n")
         # rejected by a filter that only mattered for training: used
@@ -118,11 +117,20 @@ def test_dataset_and_evaluation(tmp_path):
         f.write(json.dumps({**RECORD, **rejected, "id": "demo:4", "reject_reason": "duplicate"}) + "\n")
     data = ConflictDataset(str(path))
     assert [ex.id for ex in data] == ["demo:0", "demo:1"] and data.skipped == 3
-    data = ConflictDataset(str(path), original_subset=True)
-    assert len(data) == 1 and data[0].id == "demo:0"
-    report, rows = evaluate(KeepLeft(), data.examples, lam=2.0)
+    assert len(ConflictDataset(str(path), repos={"other/repo"})) == 0
+    report, rows = evaluate(KeepLeft(), data.examples[:1], lam=2.0)
     assert rows[0]["category"] == "different"
     assert report["overall"]["net_score"] == -2.0 and report["non_trivial"]["n"] == 1
+    assert report["by_repo"]["demo/factures"]["n"] == 1
+
+
+def test_line_lists_keep_empty_lines():
+    # current dataset format: code fields as lists of lines; [""] is one empty line, [] is none
+    rec = {**RECORD, "context_before": BEFORE.split("\n"), "left": [""], "base": [],
+           "right": RIGHT.split("\n"), "context_after": AFTER.split("\n"),
+           "resolution": RESOLUTION.split("\n")}
+    ex = Example.from_record(rec)
+    assert ex.left == [""] and ex.base == [] and ex.reference == EX.reference
 
 
 def test_reference_strategies():

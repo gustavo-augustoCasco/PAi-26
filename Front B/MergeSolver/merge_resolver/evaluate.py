@@ -56,8 +56,21 @@ def evaluate(model, examples, *, batch_size: int = 4, max_new_tokens: int = 2048
         "non_trivial": summarize(cats(lambda r: r["resolution_kind"] not in TRIVIAL), lam),
         "by_source": {s: summarize(cats(lambda r, s=s: r["source"] == s), lam)
                       for s in sorted({r["source"] for r in rows})},
+        "by_repo": {p: summarize(cats(lambda r, p=p: r["repo"] == p), lam)
+                    for p in sorted({r["repo"] for r in rows}, key=str.lower)},
     }
     return report, rows
+
+
+def write_results_csv(path: Path, model_name: str, rows: list[dict]) -> None:
+    """One line per block: model, block, repository, category. Easy to load in pandas or
+    xarray and to concatenate across models for model x repository comparisons."""
+    import csv
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["model", "id", "repo", "resolution_kind", "category"])
+        for r in rows:
+            w.writerow([model_name, r["id"], r["repo"], r["resolution_kind"], r["category"]])
 
 
 def load_model(args):
@@ -84,8 +97,7 @@ def main():
     ap.add_argument("--cache", help="file where API answers are kept, to resume a run")
     ap.add_argument("--data", default=str(DEFAULT_DATA),
                     help="JSONL file(s), glob allowed (default: every shard of Front B/dataset)")
-    ap.add_argument("--original-subset", action="store_true",
-                    help="only the 7 221 blocks kept by the first extraction's filters")
+    ap.add_argument("--repos", help="only these repositories, comma-separated (e.g. scipy/scipy,httpie/cli)")
     ap.add_argument("--default-branch-only", action="store_true",
                     help="only blocks from merges on the default branch (most reliable resolutions)")
     ap.add_argument("--sample", type=int, help="evaluate a random subset of this size")
@@ -97,8 +109,8 @@ def main():
     args = ap.parse_args()
 
     model = load_model(args)
-    data = ConflictDataset(args.data, original_subset=args.original_subset,
-                           default_branch_only=args.default_branch_only)
+    repos = {r.strip() for r in args.repos.split(",") if r.strip()} if args.repos else None
+    data = ConflictDataset(args.data, default_branch_only=args.default_branch_only, repos=repos)
     print(f"{len(data)} usable blocks ({data.skipped} without a usable reference skipped)")
     examples = data.sample(args.sample, args.seed) if args.sample else data.examples
     try:
@@ -108,7 +120,7 @@ def main():
         resume = " Answers already received are in the --cache file; run again to resume." if args.cache else ""
         raise SystemExit(f"\n{exc}{resume}") from None
     model_name = getattr(model, "model", None) or args.model   # the real model ID for 'api'
-    report["meta"] = {"model": model_name, "data": args.data, "original_subset": args.original_subset,
+    report["meta"] = {"model": model_name, "data": args.data, "repos": args.repos,
                       "default_branch_only": args.default_branch_only,
                       "blocks_usable": len(data), "blocks_evaluated": len(examples),
                       "sample_seed": args.seed if args.sample else None}
@@ -119,6 +131,7 @@ def main():
     with open(out.with_suffix(".rows.jsonl"), "w", encoding="utf-8") as f:
         for row in rows:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    write_results_csv(out.with_suffix(".results.csv"), model_name, rows)
     o = report["overall"]
     fmt = lambda x: "n/a" if x is None else f"{x:.3f}"
     print(f"{model_name}: {o['n']} conflicts | correct {o['correct']:.1%} | abstained {o['abstained']:.1%} | "

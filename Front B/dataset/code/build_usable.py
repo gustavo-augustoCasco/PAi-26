@@ -34,9 +34,10 @@ PERMISSIVE = {"MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0"}
 SHARD_BYTES = 20_000_000          # well under GitHub's 50 MB warning
 RE_MARKER = re.compile(r"^(<{7}|>{7})( |$)")
 
-# Fields kept in the dataset. snippet and prompt are left out: they are rebuilt
-# from the other fields (merge_resolver/data.py) and would triple the size.
-FIELDS = ["id", "repo", "repo_url", "license", "file", "file_type", "merge_sha", "merge_url",
+# Fields kept in the dataset. The code fields are stored as lists of lines: a
+# joined string cannot tell "no line" from "one empty line". snippet and prompt
+# are left out; merge_resolver/data.py rebuilds them from these lists.
+FIELDS =["id", "repo", "repo_url", "license", "file", "file_type", "merge_sha", "merge_url",
           "on_default_branch", "merge_date", "parent_left", "parent_right", "merge_bases",
           "block_index", "start_line", "context_before", "left", "base", "right", "context_after",
           "resolution", "resolution_kind", "n_tokens", "token_counter"]
@@ -95,10 +96,21 @@ def secret_in(r: dict) -> str | None:
 
 
 def snippet_key(r: dict) -> str:
-    snippet = "\n".join(lines_of(r["context_before"]) + ["<<<<<<< left"] + lines_of(r["left"])
-                        + ["||||||| base"] + lines_of(r["base"]) + ["======="] + lines_of(r["right"])
-                        + [">>>>>>> right"] + lines_of(r["context_after"]))
-    return hashlib.sha1((snippet + "\0" + r["resolution"]).encode("utf-8", "surrogatepass")).hexdigest()
+    return hashlib.sha1((r["snippet"] + "\0" + r["resolution"]).encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def as_line_lists(r: dict) -> dict:
+    """Code fields as lists of lines, the context and sides taken from the snippet (exact)."""
+    lines = r["snippet"].split("\n")
+    i0 = lines.index("<<<<<<< left")
+    ib = lines.index("||||||| base", i0 + 1)
+    isep = lines.index("=======", ib + 1)
+    iend = lines.index(">>>>>>> right", isep + 1)
+    out = {k: r.get(k) for k in FIELDS}
+    out.update(context_before=lines[:i0], left=lines[i0 + 1:ib], base=lines[ib + 1:isep],
+               right=lines[isep + 1:iend], context_after=lines[iend + 1:],
+               resolution=lines_of(r["resolution"]))
+    return out
 
 
 def why_unusable(r: dict, seen: set) -> str | None:
@@ -154,7 +166,7 @@ def main():
                 reasons[reason] += 1
                 repos[name]["reasons"][reason] += 1
                 continue
-            kept[name].append({k: r.get(k) for k in FIELDS})
+            kept[name].append(as_line_lists(r))
 
     # shards of about SHARD_BYTES, a repository never split across two files
     for old in out.glob("blocks_*.jsonl"):

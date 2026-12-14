@@ -400,7 +400,7 @@ def read_blob(repo: Path, rev: str, path: str) -> str | None:
 
 def mine_repo(repo: Path, name: str, url: str | None, license_: str | None, args,
               count_tokens, counter_name, seen: set, out_merges, out_conflicts, stats: Counter):
-    n_pending = 0
+    n_pending = n_located = 0
     started = time.monotonic()
     stats["stopped_by"] = "history_exhausted"
     web = url[:-4] if url and url.endswith(".git") else url
@@ -510,6 +510,8 @@ def mine_repo(repo: Path, name: str, url: str | None, license_: str | None, args
                 })
                 rec["n_blocks"] += 1
                 stats["blocks"] += 1
+                if resolution is not None:
+                    n_located += 1
                 if reason:
                     stats[f"rejected:{reason}"] += 1
                 else:
@@ -520,6 +522,9 @@ def mine_repo(repo: Path, name: str, url: str | None, license_: str | None, args
         write(out_merges, rec)
         if args.max_blocks_per_repo and n_pending >= args.max_blocks_per_repo:
             stats["stopped_by"] = "max_blocks_per_repo"
+            break
+        if args.max_located_per_repo and n_located >= args.max_located_per_repo:
+            stats["stopped_by"] = "max_located_per_repo"
             break
         if args.max_seconds and time.monotonic() - started > args.max_seconds:
             stats["stopped_by"] = "time_budget"
@@ -644,6 +649,9 @@ def main():
                    help="dataset source: A Merge-Bench, B public mined, C client, D fictitious")
     p.add_argument("--max-merges", type=int, help="newest merges examined per repository")
     p.add_argument("--max-blocks-per-repo", type=int, help="stop a repository after the merge that reaches this many usable blocks")
+    p.add_argument("--max-located-per-repo", type=int,
+                   help="stop a repository after the merge that reaches this many blocks whose "
+                        "reference resolution was found (whatever the size filters say)")
     p.add_argument("--since", help="only merges after this date, e.g. 2026-01-01")
     p.add_argument("--max-seconds", type=int, help="time budget per repository, in seconds")
     p.add_argument("--skip-clean-merges", action="store_true",
