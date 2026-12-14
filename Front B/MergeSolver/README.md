@@ -7,9 +7,64 @@ Training, validation and test code for the model that resolves Python merge conf
 `DummyResolver`, a tiny byte-level network. A real model replaces it with one flag.
 
 **Status.** The parts without PyTorch (`data.py`, `scoring.py`, `evaluate.py`, `baselines.py`,
-`api_model.py`) are tested, including on the 7 221 blocks of dataset B; `api_model.py` only against a
-local stand-in server, never a real provider. The PyTorch parts (`model.py`, `train.py`) have
-**not been run**: PyTorch was not available where this was written. `HFResolver` has not been run either.
+`api_model.py`) are tested, including on the 7 221 blocks of dataset B. `api_model.py` now talks to
+**OpenRouter** by default (14/12/2026); its settings and error handling are tested, and a real call
+reached OpenRouter, but no full run with a live key has been made yet. The PyTorch parts (`model.py`,
+`train.py`) have **not been run**: PyTorch was not available where this was written. `HFResolver` has
+not been run either.
+
+## Quick start: solve conflicts with an OpenRouter model
+
+All commands are run from this folder (`cd "Front B\MergeSolver"`).
+
+1. **Settings**: the key and model live in `Front B\.env`, shared with the OpenRouter script. If it
+   doesn't exist yet, set it up as described in [Front B/README.md](../README.md).
+   `OPENROUTER_MODEL` picks the model; errors are explained there too.
+2. **Install** (no PyTorch needed):
+
+   ```powershell
+   python -m pip install -r requirements.txt
+   ```
+
+3. **Try it on the 3 demo conflicts** in `examples/demo_conflicts.jsonl` (costs well under a cent):
+
+   ```powershell
+   python -m merge_resolver.evaluate --model api --data examples/demo_conflicts.jsonl --cache runs/api_cache.jsonl --out runs/demo.json
+   ```
+
+   It prints a one-line summary. `runs/demo.json` has the metrics; `runs/demo.rows.jsonl` has, for each
+   conflict, the model's answer (`response`) and how it was judged (`category`).
+
+4. **Real evaluation** on dataset B: download the `dataset_B_2048.part0*.jsonl.gz` files from the Drive
+   folder *Dataset B - dépôts publics*, put them in a `data` folder here (dataset files are never
+   committed), then:
+
+   ```powershell
+   python -m merge_resolver.evaluate --model api --data "data/dataset_B*.jsonl.gz" --partition validation --sample 200 --cache runs/api_cache.jsonl --out runs/llm.json
+   ```
+
+   - Another model for one run, without editing `.env`: `--model api:<model ID>`.
+   - Compare with the no-AI strategies: `--model baseline:left` (or `right`, `both`, `base`, `abstain`).
+   - Stopped by an error or a rate limit? Run the same command again: with `--cache`, answers already
+     received are reused, not paid for twice.
+   - **Only public data** (sources A, B, D) may be sent to OpenRouter, never the client's code.
+
+Hosted models are for **evaluation only**: training (`train.py`) changes the model's weights, which an
+API does not give access to. Training still uses `dummy` or `hf:<model name>` on a GPU machine.
+
+### What each category means
+
+| Category | Meaning |
+| --- | --- |
+| `text_identical` | Exactly what the developer committed |
+| `normalized_identical` | Same code, differs only in comments or spacing |
+| `ast_identical` | Same Python syntax tree (e.g. extra parentheses) |
+| `conflict_kept` | The model abstained and returned the conflict unchanged |
+| `different` | Valid answer, but not the developer's resolution |
+| `invalid` | No single code block, context changed, invalid Python or markers left |
+
+**Net score** = (correct − λ × wrong) / total, with λ = 2 and wrong = `different` + `invalid`, so a wrong
+answer costs more than an abstention. **Precision** = correct / (correct + wrong).
 
 ## Layout
 
@@ -19,10 +74,11 @@ local stand-in server, never a real provider. The PyTorch parts (`model.py`, `tr
 | `merge_resolver/scoring.py` | The 3 automatic checks, the 6 categories, the reward, the metrics | no |
 | `merge_resolver/evaluate.py` | Validation and test: generate, classify, report | no (the model does) |
 | `merge_resolver/baselines.py` | Reference strategies without AI: keep left, keep right, both, base, abstain | no |
-| `merge_resolver/api_model.py` | A hosted model behind an OpenAI-compatible API (free tier or local server) | no |
+| `merge_resolver/api_model.py` | A hosted model: OpenRouter by default (settings in `Front B/.env`), or any OpenAI-compatible API | no |
 | `merge_resolver/model.py` | `ResolverModel` interface, `DummyResolver`, `HFResolver` | yes |
 | `merge_resolver/train.py` | GRPO and SFT training, periodic validation, checkpoints | yes |
-| `tests/test_backbone.py` | Tests of data, scoring and evaluation | no |
+| `tests/test_backbone.py` | Tests of data, scoring, evaluation and OpenRouter settings | no |
+| `examples/demo_conflicts.jsonl` | 3 small made-up conflicts to try the pipeline | no |
 
 ## Swapping the model
 
@@ -39,7 +95,8 @@ Everything talks to the `ResolverModel` interface (`model.py`):
 ```
 --model dummy                  # fictitious model, CPU
 --model hf:<model name>        # Hugging Face model + LoRA adapters (HFResolver)
---model api:<model name>       # hosted model, evaluation only (needs --api-base and LLM_API_KEY)
+--model api                    # OpenRouter, model from OPENROUTER_MODEL in Front B/.env, evaluation only (default)
+--model api:<model ID>         # another OpenRouter model (or another provider with --api-base and LLM_API_KEY)
 --model baseline:<strategy>    # left, right, both, base or abstain, evaluation only
 ```
 
@@ -64,9 +121,8 @@ python -m merge_resolver.evaluate --model dummy --checkpoint runs/debug/best.pt 
 python -m merge_resolver.evaluate --model baseline:left --data "dataset_B.part*.jsonl.gz" \
        --partition validation --out runs/left.json
 
-# hosted model on a random sample of 200 validation blocks (public data only)
-export LLM_API_KEY=...
-python -m merge_resolver.evaluate --model api:<model name> --api-base <provider URL> \
+# OpenRouter model on a random sample of 200 validation blocks (public data only; key and model in Front B/.env)
+python -m merge_resolver.evaluate --model api \
        --data "dataset_B.part*.jsonl.gz" --partition validation --sample 200 \
        --requests-per-minute 20 --cache runs/api_cache.jsonl --out runs/llm.json
 

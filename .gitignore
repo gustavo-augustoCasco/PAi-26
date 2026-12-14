@@ -1,7 +1,12 @@
 # Never commit or share real keys (matches .env in any folder)
 .env
 
+# Run outputs (reports, API answer caches, checkpoints) and datasets
+runs/
+*.jsonl.gz
+
 # Python clutter
+.pytest_cache/
 __pycache__/
 *.pyc
 .venv/

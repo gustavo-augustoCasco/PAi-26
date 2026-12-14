@@ -177,3 +177,26 @@ def test_api_model_retries_and_caches(tmp_path, monkeypatch):
         assert again.generate([EX.prompt])[0][0].text == fenced(EX.reference) and len(calls) == 2
     finally:
         server.shutdown()
+
+
+def test_openrouter_settings_come_from_env(monkeypatch):
+    import pytest
+    from merge_resolver import api_model
+
+    monkeypatch.setattr(api_model, "load_env_file", lambda: None)   # ignore the real Front B/.env
+    monkeypatch.delenv("OPENROUTER_BASE_URL", raising=False)
+    monkeypatch.setenv("OPENROUTER_MODEL", "some/model")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    with pytest.raises(SystemExit, match="OPENROUTER_API_KEY not found"):
+        APIResolver.from_env()
+    monkeypatch.setenv("OPENROUTER_API_KEY", "abf8f8")                 # prefix cut off
+    with pytest.raises(SystemExit, match="looks incomplete"):
+        APIResolver.from_env()
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-test")
+    model = APIResolver.from_env()
+    assert model.model == "some/model" and model.api_key == "sk-or-v1-test"
+    assert model.url == "https://openrouter.ai/api/v1/chat/completions" and model.is_openrouter
+    assert APIResolver.from_env("other/model").model == "other/model"   # --model api:<ID>
+    monkeypatch.delenv("OPENROUTER_MODEL")
+    with pytest.raises(SystemExit, match="No model chosen"):
+        APIResolver.from_env()

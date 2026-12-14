@@ -5,7 +5,9 @@ Code for the PAi-26 project, split into three work fronts. Each front has its ow
 ```
 PAi-26/
 ├── Front A/      (reserved, empty for now)
-├── Front B/      OpenRouter script — see Front B/README.md
+├── Front B/      LLMs that resolve merge conflicts — see Front B/README.md
+│   ├── OpenRouter/     first iteration: one prompt to an OpenRouter model
+│   └── MergeSolver/    the backbone (merge_resolver), using OpenRouter models
 ├── Front C/      (reserved, empty for now)
 └── .gitignore    keeps .env files (API keys) out of GitHub
 ```

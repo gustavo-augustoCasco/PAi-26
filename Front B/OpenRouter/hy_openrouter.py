@@ -5,22 +5,23 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
-# Load the key from a .env file next to this script (works no matter which folder you run it from).
+# Load the key from Front B/.env, shared with MergeSolver (works no matter which folder you run it from).
 # A real environment variable, if set, takes priority over the .env file.
-load_dotenv(Path(__file__).with_name(".env"))
+ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+load_dotenv(ENV_FILE)
 
 API_KEY = os.getenv("OPENROUTER_API_KEY")
 if not API_KEY:
     sys.exit(
         "OPENROUTER_API_KEY not found.\n"
-        "Copy .env.example to .env (in the same folder as this script) "
+        f"Copy Front B/.env.example to {ENV_FILE} "
         "and paste your key from https://openrouter.ai/keys after the = sign."
     )
 if not API_KEY.startswith("sk-or-"):
-    sys.exit("OPENROUTER_API_KEY looks incomplete: it should start with 'sk-or-v1-'. Copy the whole key into .env.")
+    sys.exit("OPENROUTER_API_KEY looks incomplete: it should start with 'sk-or-v1-'. Copy the whole key into Front B/.env.")
 
 # Which model to use: set OPENROUTER_MODEL in .env (copy the ID from openrouter.ai/models).
-MODEL = os.getenv("OPENROUTER_MODEL") or "cohere/transcribe-2-nano"
+MODEL = os.getenv("OPENROUTER_MODEL") or "anthropic/claude-haiku-5.5"
 
 response = requests.post(
     "https://openrouter.ai/api/v1/responses",
