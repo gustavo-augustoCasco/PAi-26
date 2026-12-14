@@ -1,21 +1,10 @@
-"""Validation and test: generate one answer per conflict, classify it, report.
+"""Evaluation: ask a model to resolve each conflict, classify its answer, report.
 
-Used by train.py for validation during training, and from the command line
-for the final test:
+An OpenRouter model (api_model.py, settings in Front B/.env) or a reference
+strategy without AI (baselines.py), on the blocks of Front B/dataset:
 
-    python -m merge_resolver.evaluate --model dummy --checkpoint runs/debug/best.pt \
-           --data "source_A/*.jsonl.gz" --out runs/debug/test_report.json
-
-Without PyTorch: an OpenRouter model (api_model.py, settings in Front B/.env)
-or a reference strategy (baselines.py):
-
-    python -m merge_resolver.evaluate --model api \
-           --data "dataset_B.part*.jsonl.gz" --partition validation --sample 50 --out runs/llm.json
-    python -m merge_resolver.evaluate --model baseline:left \
-           --data "dataset_B.part*.jsonl.gz" --partition validation --out runs/left.json
-
-The test sets (sources A and C of the specification) must never be used to
-choose settings or checkpoints: that is the validation partition's job.
+    python -m merge_resolver.evaluate --model api --sample 200 --cache runs/api_cache.jsonl --out runs/llm.json
+    python -m merge_resolver.evaluate --model baseline:left --out runs/left.json
 """
 from __future__ import annotations
 
@@ -27,13 +16,15 @@ from .data import ConflictDataset
 from .scoring import classify, summarize
 
 TRIVIAL = ("left", "right")   # the developer kept one side as is
+DEFAULT_DATA = Path(__file__).resolve().parents[2] / "dataset" / "blocks_*.jsonl"   # Front B/dataset
 
 
 def evaluate(model, examples, *, batch_size: int = 4, max_new_tokens: int = 2048,
              lam: float = 2.0, progress: bool = False) -> tuple[dict, list[dict]]:
     """Run the model greedily on `examples`.
 
-    `model` only needs a generate() method (see model.ResolverModel).
+    `model` only needs a generate(prompts, num_samples, max_new_tokens, temperature) method
+    returning, per prompt, a list of answers with a .text (see api_model.APIResolver).
     Returns (report, rows): the report has the metrics overall, for trivial and
     non-trivial conflicts, and per source; rows has one line per conflict.
     progress=True prints "done/total" as it goes (useful for slow API models).
@@ -41,8 +32,8 @@ def evaluate(model, examples, *, batch_size: int = 4, max_new_tokens: int = 2048
     rows = []
     for start in range(0, len(examples), batch_size):
         batch = examples[start:start + batch_size]
-        if progress:
-            print(f"\r{start}/{len(examples)} conflicts", end="", flush=True)
+        if progress and (start // batch_size) % max(1, len(examples) // (100 * batch_size)) == 0:
+            print(f"\r{start}/{len(examples)} conflicts", end="", flush=True)   # about every 1 %
         answers = model.generate([ex.prompt for ex in batch], num_samples=1,
                                  max_new_tokens=max_new_tokens, temperature=0.0)
         for ex, answer in zip(batch, answers):
@@ -70,8 +61,7 @@ def evaluate(model, examples, *, batch_size: int = 4, max_new_tokens: int = 2048
 
 
 def load_model(args):
-    """'api' (OPENROUTER_MODEL from Front B/.env), 'api:<model ID>', 'baseline:<strategy>',
-    'dummy' or 'hf:<model name>'. Only the last two need PyTorch."""
+    """'api' (OPENROUTER_MODEL from Front B/.env), 'api:<model ID>' or 'baseline:<strategy>'."""
     if args.model.startswith("baseline:"):
         from .baselines import BaselineResolver
         return BaselineResolver(args.model.split(":", 1)[1])
@@ -80,25 +70,24 @@ def load_model(args):
         name = args.model.split(":", 1)[1] if ":" in args.model else None
         return APIResolver.from_env(name, args.api_base,
                                     requests_per_minute=args.requests_per_minute, cache=args.cache)
-    from .model import build_model
-    model = build_model(args.model)
-    if args.checkpoint:
-        model.load(args.checkpoint)
-    return model
+    raise SystemExit(f"unknown model {args.model!r}: use 'api', 'api:<model ID>' or 'baseline:<strategy>'")
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Evaluate a model on a validation or test set.")
+    ap = argparse.ArgumentParser(description="Evaluate a model on merge-conflict blocks.")
     ap.add_argument("--model", default="api",
-                    help="'api' (OpenRouter, model from Front B/.env), 'api:<model ID>', "
-                         "'baseline:<strategy>', 'dummy' or 'hf:<model name>'")
-    ap.add_argument("--checkpoint", help="weights saved by train.py (omit to test the model as is)")
+                    help="'api' (OpenRouter, model from Front B/.env), 'api:<model ID>' "
+                         "or 'baseline:<left|right|both|base|abstain>'")
     ap.add_argument("--api-base", help="another OpenAI-compatible API instead of OpenRouter "
                                        "(its key in LLM_API_KEY)")
     ap.add_argument("--requests-per-minute", type=float, default=20)
     ap.add_argument("--cache", help="file where API answers are kept, to resume a run")
-    ap.add_argument("--data", required=True, help="JSONL file(s), glob allowed")
-    ap.add_argument("--partition", help="keep only this partition (e.g. validation)")
+    ap.add_argument("--data", default=str(DEFAULT_DATA),
+                    help="JSONL file(s), glob allowed (default: every shard of Front B/dataset)")
+    ap.add_argument("--original-subset", action="store_true",
+                    help="only the 7 221 blocks kept by the first extraction's filters")
+    ap.add_argument("--default-branch-only", action="store_true",
+                    help="only blocks from merges on the default branch (most reliable resolutions)")
     ap.add_argument("--sample", type=int, help="evaluate a random subset of this size")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--batch-size", type=int, default=4)
@@ -108,7 +97,9 @@ def main():
     args = ap.parse_args()
 
     model = load_model(args)
-    data = ConflictDataset(args.data, partition=args.partition)
+    data = ConflictDataset(args.data, original_subset=args.original_subset,
+                           default_branch_only=args.default_branch_only)
+    print(f"{len(data)} usable blocks ({data.skipped} without a usable reference skipped)")
     examples = data.sample(args.sample, args.seed) if args.sample else data.examples
     try:
         report, rows = evaluate(model, examples, batch_size=args.batch_size,
@@ -117,8 +108,9 @@ def main():
         resume = " Answers already received are in the --cache file; run again to resume." if args.cache else ""
         raise SystemExit(f"\n{exc}{resume}") from None
     model_name = getattr(model, "model", None) or args.model   # the real model ID for 'api'
-    report["meta"] = {"model": model_name, "data": args.data, "partition": args.partition,
-                      "blocks_in_file": len(data), "blocks_evaluated": len(examples),
+    report["meta"] = {"model": model_name, "data": args.data, "original_subset": args.original_subset,
+                      "default_branch_only": args.default_branch_only,
+                      "blocks_usable": len(data), "blocks_evaluated": len(examples),
                       "sample_seed": args.seed if args.sample else None}
 
     out = Path(args.out)
@@ -128,8 +120,9 @@ def main():
         for row in rows:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
     o = report["overall"]
+    fmt = lambda x: "n/a" if x is None else f"{x:.3f}"
     print(f"{model_name}: {o['n']} conflicts | correct {o['correct']:.1%} | abstained {o['abstained']:.1%} | "
-          f"precision {o['precision']} | net score {o['net_score']}")
+          f"precision {fmt(o['precision'])} | net score {fmt(o['net_score'])}")
 
 
 if __name__ == "__main__":

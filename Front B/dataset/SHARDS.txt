@@ -1,0 +1,11 @@
+file	blocks	bytes	first_repo	last_repo
+blocks_01.jsonl	3454	19474589	agronholm/anyio	CTFd/CTFd
+blocks_02.jsonl	3560	19838593	cupy/cupy	feast-dev/feast
+blocks_03.jsonl	3404	19312327	flairNLP/flair	jupyterhub/the-littlest-jupyterhub
+blocks_04.jsonl	2803	19763339	kedro-org/kedro	mlflow/mlflow
+blocks_05.jsonl	4471	19188736	mne-tools/mne-python	plotly/dash
+blocks_06.jsonl	3160	13537598	plotly/plotly.py	pydata/xarray
+blocks_07.jsonl	2852	19992935	pygments/pygments	python-discord/site
+blocks_08.jsonl	4089	19386360	python-lsp/python-lsp-server	sktime/sktime
+blocks_09.jsonl	2939	19935705	slackapi/python-slack-sdk	vaexio/vaex
+blocks_10.jsonl	1059	19135470	vega/altair	zulip/zulip

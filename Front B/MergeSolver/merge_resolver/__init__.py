@@ -1,10 +1,8 @@
-"""merge_resolver - backbone of the merge-conflict resolution model (PAi 26 THALES, Frente B).
+"""merge_resolver - resolves Python merge conflicts with OpenRouter models (PAi 26 THALES, Frente B).
 
-    data.py      dataset of conflict blocks (JSONL produced by extract_conflicts.py)
-    scoring.py   automatic checks, comparison with the reference, reward, metrics
-    model.py     the interface every model implements, a fictitious model, an HF adapter
-    train.py     training (GRPO or SFT) with periodic validation
-    evaluate.py  validation / test: generate, classify, report
-
-Only model.py and train.py need PyTorch.
+    data.py       dataset of conflict blocks (the JSONL files of Front B/dataset)
+    api_model.py  an OpenRouter model (or any OpenAI-compatible API)
+    baselines.py  reference strategies without AI (keep left, keep right...)
+    scoring.py    automatic checks, comparison with the reference, metrics
+    evaluate.py   run a model on the blocks, classify its answers, report
 """

@@ -1,8 +1,10 @@
 # Never commit or share real keys (matches .env in any folder)
 .env
 
-# Run outputs (reports, API answer caches, checkpoints) and datasets
+# Run outputs (reports, API answer caches)
 runs/
+
+# Compressed copies of the dataset (the repository keeps it as plain JSONL in Front B/dataset)
 *.jsonl.gz
 
 # Python clutter

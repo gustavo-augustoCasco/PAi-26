@@ -1,4 +1,4 @@
-"""Reference strategies without any AI. No PyTorch needed.
+"""Reference strategies without any AI.
 
 They answer through the same generate() method as a model, reading only what a
 model reads (the prompt), so they go through exactly the same evaluation. They

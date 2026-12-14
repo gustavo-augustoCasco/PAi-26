@@ -1,8 +1,8 @@
-"""Dataset of conflict blocks. No PyTorch needed here.
+"""Dataset of conflict blocks.
 
-Reads the JSONL files written by extract_conflicts.py / consolidate.py
-(plain or .gz, one block per line) and turns each line into an Example.
-ConflictDataset is a map-style dataset: torch's DataLoader accepts it as is.
+Reads the JSONL files of Front B/dataset (plain or .gz, one block per line,
+as written by extract_conflicts.py / consolidate.py) and turns each usable
+line into an Example.
 """
 from __future__ import annotations
 
@@ -91,20 +91,39 @@ class Example:
         )
 
 
+# Blocks that can never be scored: the developer's resolution is missing or unreliable,
+# or the block repeats another one. Every other block of the dataset is used.
+UNUSABLE_REASONS = (
+    "markers_left_in_resolution",    # the developer committed the conflict markers
+    "reference_not_valid_python",    # the committed resolution does not parse
+    "duplicate", "duplicate_across_repos",
+    "repo_licence_not_accepted",     # not in Front B/dataset anyway
+)
+
+
+def usable(rec: dict) -> bool:
+    """True when the block has a reference resolution a model's answer can be scored against."""
+    return rec.get("resolution") is not None and rec.get("reject_reason") not in UNUSABLE_REASONS
+
+
 class ConflictDataset:
     """Blocks read from one or several JSONL files.
 
-        train = ConflictDataset("dataset_B.part*.jsonl.gz", partition="train")
-        val   = ConflictDataset("dataset_B.part*.jsonl.gz", partition="validation")
-        test  = ConflictDataset("source_A/*.jsonl.gz")          # no partition filter
+        data = ConflictDataset("../dataset/blocks_*.jsonl")           # every usable block
+        old  = ConflictDataset("../dataset/blocks_*.jsonl", original_subset=True)  # the 7 221
+
+    original_subset keeps only the blocks that passed every filter of the first
+    extraction (status "pending"), several of which were only needed when the plan
+    was to train a model (prompt under 512 tokens, at most 30 blocks per repository...).
     """
 
     def __init__(self, pattern: str, partition: str | None = None, limit: int | None = None,
-                 default_branch_only: bool = False):
+                 default_branch_only: bool = False, original_subset: bool = False):
         paths = sorted(glob.glob(pattern))
         if not paths:
             raise FileNotFoundError(f"no file matches {pattern!r}")
         self.examples: list[Example] = []
+        self.skipped = 0     # blocks without a usable reference
         for path in paths:
             opener = gzip.open if path.endswith(".gz") else open
             with opener(path, "rt", encoding="utf-8") as f:
@@ -112,8 +131,11 @@ class ConflictDataset:
                     if not line.strip():
                         continue
                     rec = json.loads(line)
-                    if rec.get("status", "pending") != "pending":
-                        continue  # rejected at extraction
+                    if not usable(rec):
+                        self.skipped += 1
+                        continue
+                    if original_subset and rec.get("status", "pending") != "pending":
+                        continue
                     if partition and rec.get("partition") != partition:
                         continue
                     if default_branch_only and not rec.get("on_default_branch"):
@@ -129,12 +151,7 @@ class ConflictDataset:
         return self.examples[index]
 
     def sample(self, n: int, seed: int = 0) -> list[Example]:
-        """A fixed random subset, e.g. for quick validation during training."""
+        """A fixed random subset, e.g. for a quick, cheap evaluation."""
         if n >= len(self.examples):
             return list(self.examples)
         return random.Random(seed).sample(self.examples, n)
-
-
-def keep_list(batch):
-    """collate_fn for DataLoader: a batch is simply a list of Example."""
-    return list(batch)

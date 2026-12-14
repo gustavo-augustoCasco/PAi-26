@@ -1,0 +1,99 @@
+{
+  "generated_at": "2026-11-22T10:06:55+00:00",
+  "collection_window_utc": [
+    "2026-11-22T01:17:38+00:00",
+    "2026-11-22T02:27:17+00:00"
+  ],
+  "git_version": "git version 2.43.0",
+  "source": "B",
+  "cap_per_repo": 30,
+  "candidates": 396,
+  "candidate_outcomes": {
+    "in_dataset": 286,
+    "excluded_merge_bench_candidate": 91,
+    "rejected_licence": 7,
+    "no_usable_block": 8,
+    "clone_failed": 4
+  },
+  "repos_mined": 301,
+  "repos_accepted_licence": 294,
+  "repos_in_dataset": 286,
+  "repos_by_partition": {
+    "validation": 29,
+    "train": 257
+  },
+  "licences_in_dataset": {
+    "MIT": 95,
+    "Apache-2.0": 77,
+    "BSD-3-Clause": 87,
+    "BSD-2-Clause OR MIT": 1,
+    "BSD-3-Clause OR MIT": 4,
+    "Apache-2.0 OR MIT": 7,
+    "BSD-2-Clause": 11,
+    "Apache-2.0 OR BSD-2-Clause": 1,
+    "Apache-2.0 OR BSD-3-Clause": 2,
+    "BSD-2-Clause OR BSD-3-Clause": 1
+  },
+  "blocks_extracted": 32378,
+  "blocks_in_dataset": 7221,
+  "blocks_by_partition": {
+    "train": 6516,
+    "validation": 705
+  },
+  "blocks_by_resolution_kind": {
+    "other": 2504,
+    "right": 1868,
+    "both": 808,
+    "left": 2029,
+    "base": 12
+  },
+  "blocks_by_file_type": {
+    "production": 5336,
+    "tests": 1685,
+    "metadata": 200
+  },
+  "blocks_in_dataset_also_ok_with_builder_rules": 5261,
+  "blocks_from_merges_on_default_branch": 1416,
+  "blocks_from_merges_on_other_refs": 5805,
+  "blocks_by_merge_year": {
+    "2008": 7,
+    "2009": 15,
+    "2010": 19,
+    "2011": 15,
+    "2012": 17,
+    "2013": 16,
+    "2014": 49,
+    "2015": 135,
+    "2016": 105,
+    "2017": 139,
+    "2018": 227,
+    "2019": 266,
+    "2020": 282,
+    "2021": 287,
+    "2022": 493,
+    "2023": 623,
+    "2024": 847,
+    "2025": 1079,
+    "2026": 2600
+  },
+  "blocks_same_conflict_other_context": 323,
+  "reject_reasons": {
+    "over_512_tokens": 11187,
+    "left_over_20_lines": 4197,
+    "over_repo_cap": 2073,
+    "context_before_ambiguous": 1705,
+    "context_before_missing": 1514,
+    "context_after_missing": 1066,
+    "context_after_ambiguous": 973,
+    "right_over_20_lines": 749,
+    "base_over_20_lines": 720,
+    "repo_licence_not_accepted": 287,
+    "resolution_over_20_lines": 255,
+    "markers_left_in_resolution": 222,
+    "duplicate": 109,
+    "resolution_longer_than_sides": 68,
+    "file_missing_in_merge_commit": 17,
+    "reference_not_valid_python": 9,
+    "duplicate_across_repos": 6
+  }
+}

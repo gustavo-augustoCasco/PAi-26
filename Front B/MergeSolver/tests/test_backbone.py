@@ -1,4 +1,4 @@
-"""Tests of everything that does not need PyTorch: data, scoring, evaluation.
+"""Tests of data, scoring, evaluation and the OpenRouter model settings.
 
     python -m pytest tests -q
 """
@@ -12,7 +12,7 @@ from merge_resolver.api_model import APIResolver
 from merge_resolver.baselines import BaselineResolver
 from merge_resolver.data import ConflictDataset, Example
 from merge_resolver.evaluate import evaluate
-from merge_resolver.scoring import RewardConfig, classify, reward, summarize
+from merge_resolver.scoring import classify, summarize
 
 BEFORE = '''from decimal import Decimal
 
@@ -86,17 +86,6 @@ def test_code_containing_fences_or_think_tags():
     assert classify("ok</think>\n" + reply, ex).category == "text_identical"
 
 
-def test_reward_matches_the_specification():
-    r = lambda response, **kw: reward(classify(response, EX), RewardConfig(**kw))
-    assert r(answer(RESOLUTION)) == 2.0
-    assert r(answer(RESOLUTION + "  # ok")) == 1.5
-    assert abs(r(fenced(EX.snippet)) - 1.1) < 1e-9
-    assert r(answer(RIGHT)) == 1.0
-    assert r(answer(RIGHT), wrong=-0.5) == 0.5
-    assert r("no code") == 0.0
-    assert r(answer("    remise = ("), syntax_penalty=0.25) == 0.75
-
-
 def test_summary():
     s = summarize(["text_identical", "ast_identical", "conflict_kept", "different"], lam=2.0)
     assert s["correct"] == 0.5 and s["precision"] == 2 / 3 and s["net_score"] == 0.0
@@ -116,12 +105,20 @@ class KeepLeft:
 
 def test_dataset_and_evaluation(tmp_path):
     path = tmp_path / "blocks.jsonl.gz"
+    rejected = {"status": "rejected", "partition": None}
     with gzip.open(path, "wt", encoding="utf-8") as f:
         f.write(json.dumps(RECORD) + "\n")
-        f.write(json.dumps({**RECORD, "id": "demo:1", "partition": "train"}) + "\n")
-        f.write(json.dumps({**RECORD, "id": "demo:2", "status": "rejected"}) + "\n")
-    assert len(ConflictDataset(str(path))) == 2
-    data = ConflictDataset(str(path), partition="validation")
+        # rejected by a filter that only mattered for training: used
+        f.write(json.dumps({**RECORD, **rejected, "id": "demo:1", "reject_reason": "over_512_tokens"}) + "\n")
+        # no reference, broken reference, duplicate: skipped
+        f.write(json.dumps({**RECORD, **rejected, "id": "demo:2", "resolution": None,
+                            "reject_reason": "context_after_missing"}) + "\n")
+        f.write(json.dumps({**RECORD, **rejected, "id": "demo:3",
+                            "reject_reason": "markers_left_in_resolution"}) + "\n")
+        f.write(json.dumps({**RECORD, **rejected, "id": "demo:4", "reject_reason": "duplicate"}) + "\n")
+    data = ConflictDataset(str(path))
+    assert [ex.id for ex in data] == ["demo:0", "demo:1"] and data.skipped == 3
+    data = ConflictDataset(str(path), original_subset=True)
     assert len(data) == 1 and data[0].id == "demo:0"
     report, rows = evaluate(KeepLeft(), data.examples, lam=2.0)
     assert rows[0]["category"] == "different"

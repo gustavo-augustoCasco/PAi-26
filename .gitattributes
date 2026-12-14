@@ -1,0 +1,4 @@
+# Dataset shards: always LF line endings (one block per line), on every OS.
+# Marked as generated so GitHub collapses them in diffs and pull requests.
+*.jsonl text eol=lf linguist-generated=true
+*.csv   text eol=lf

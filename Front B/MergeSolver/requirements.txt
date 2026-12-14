@@ -1,9 +1,2 @@
-# Evaluation with OpenRouter models, reference strategies, tests (no PyTorch needed)
 python-dotenv
 pytest
-
-# Training (train.py, model.py) also needs, on a machine with a GPU:
-# torch
-# transformers
-# peft
-# bitsandbytes

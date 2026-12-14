@@ -1,12 +1,11 @@
-"""Checks, comparison with the reference, reward and metrics. No PyTorch needed.
+"""Checks, comparison with the reference, and metrics.
 
-Implements sections 8 and 9 of the project specification:
+Implements sections 8 and 9 of the project specification (evaluation part):
 
     response --run_checks--> one code block? context unchanged? valid Python?
              --classify----> text_identical | normalized_identical | ast_identical
                              | conflict_kept | different | invalid
-             --reward------> R = R_format + R_syntax + R_resolution   (training)
-             --summarize---> shares, precision, net score             (evaluation)
+             --summarize---> shares, precision, net score
 
 No test is ever executed: a response is judged against the developer's resolution.
 """
@@ -211,33 +210,8 @@ def classify(response: str, ex) -> Outcome:
 
 
 # --------------------------------------------------------------------------
-# Reward (training) and metrics (evaluation)
+# Metrics
 # --------------------------------------------------------------------------
-
-@dataclass
-class RewardConfig:
-    format: float = 1.0           # one code block and context unchanged
-    syntax_penalty: float = 0.0   # subtracted when the snippet is not valid Python
-    identical: float = 1.0        # text identical to the reference
-    equivalent: float = 0.5       # normalized code or AST identical
-    kept: float = 0.1             # conflict returned unchanged
-    wrong: float = 0.0            # any other answer; set to -mu to make the model more careful
-
-
-def reward(outcome: Outcome, cfg: RewardConfig = RewardConfig()) -> float:
-    """R = R_format + R_syntax + R_resolution."""
-    c = outcome.checks
-    r = cfg.format if (c.one_block and c.context_ok) else 0.0
-    if c.syntax_ok is False:
-        r -= cfg.syntax_penalty
-    r += {
-        "text_identical": cfg.identical,
-        "normalized_identical": cfg.equivalent,
-        "ast_identical": cfg.equivalent,
-        "conflict_kept": cfg.kept,
-    }.get(outcome.category, cfg.wrong)
-    return r
-
 
 def summarize(categories: list[str], lam: float) -> dict:
     """Shares per category, precision and net score.

@@ -1,13 +1,12 @@
-"""A hosted model behind an OpenAI-compatible chat API: OpenRouter by default. No PyTorch needed.
+"""A hosted model behind an OpenAI-compatible chat API: OpenRouter by default.
 
-Evaluation only (a hosted model gives no weights to train). Settings come from
-Front B/.env, the same file the OpenRouter script uses:
+Settings come from Front B/.env, the same file the OpenRouter script uses:
 
     OPENROUTER_API_KEY=sk-or-v1-...
     OPENROUTER_MODEL=<model ID from openrouter.ai/models>
 
-    python -m merge_resolver.evaluate --model api --data "dataset_B.part*.jsonl.gz" \
-           --partition validation --sample 200 --cache runs/api_cache.jsonl --out runs/api_report.json
+    python -m merge_resolver.evaluate --model api --sample 200 \
+           --cache runs/api_cache.jsonl --out runs/api_report.json
 
 `--model api:<model ID>` picks another model for one run. Another OpenAI-compatible
 provider or a local server (vLLM, Ollama) still works with `--api-base <URL>`; its key
