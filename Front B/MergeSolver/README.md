@@ -5,7 +5,7 @@ PAi 26 THALES · Frente B
 `merge_resolver` asks a model hosted on [OpenRouter](https://openrouter.ai) to resolve Python merge
 conflicts, then checks each answer automatically against the resolution the developer actually
 committed (sections 8 and 9 of the project specification). The conflicts come from
-[`Front B/dataset`](../dataset/README.md): 31 791 blocks, 26 249 of which can be scored.
+[`Front B/dataset`](../dataset/README.md): 41 358 blocks from 293 repositories, all usable.
 
 No model is trained: the project uses hosted models as they are. (The first version of this code,
 on Drive, also had PyTorch training; it was removed on 14/12/2026.)
@@ -29,16 +29,18 @@ All commands are run from this folder (`cd "Front B\MergeSolver"`).
    python -m merge_resolver.evaluate --model api --data examples/demo_conflicts.jsonl --cache runs/api_cache.jsonl --out runs/demo.json
    ```
 
-4. **Evaluate on the dataset**. Start with a random sample: the full 26 249 blocks is about
-   31 million prompt tokens (an estimate), plus the answers, so check the model's price first.
+4. **Evaluate on the dataset**. Start with a random sample: the full 41 358 blocks is about
+   48 million prompt tokens (an estimate), plus the answers, so check the model's price first.
 
    ```powershell
    python -m merge_resolver.evaluate --model api --sample 200 --cache runs/api_cache.jsonl --out runs/llm.json
    ```
 
 It prints a one-line summary. `runs/llm.json` has the metrics (overall, for trivial and
-non-trivial conflicts, per source); `runs/llm.rows.jsonl` has, for each conflict, the model's
-answer (`response`) and how it was judged (`category`). Output in `runs/` is never committed.
+non-trivial conflicts, per source, per repository in `by_repo`); `runs/llm.rows.jsonl` has, for each
+conflict, the model's answer (`response`) and how it was judged (`category`); `runs/llm.results.csv`
+has one row per block (`model`, `id`, `repo`, `resolution_kind`, `category`), to compare models
+and repositories in a spreadsheet or pandas. Output in `runs/` is never committed.
 
 ### Options
 
@@ -49,7 +51,7 @@ answer (`response`) and how it was judged (`category`). Output in `runs/` is nev
 | `--model baseline:<strategy>` | No AI: `left`, `right`, `both`, `base` or `abstain`. Free; the numbers a model has to beat |
 | `--sample N` / `--seed S` | A fixed random subset of N blocks (same S, same blocks) |
 | `--default-branch-only` | Only merges on the default branch, whose resolutions are the most reliable |
-| `--original-subset` | Only the 7 221 blocks of the first dataset version |
+| `--repos a/b,c/d` | Only these repositories (names as in `Front B/dataset/repos.csv`) |
 | `--data <files>` | Other JSONL files (glob allowed); default: every shard of `Front B/dataset` |
 | `--cache <file>` | Keep every answer; a run stopped by an error resumes without paying twice |
 | `--requests-per-minute N` | Pace of API calls (default 20) |
@@ -60,17 +62,16 @@ answer (`response`) and how it was judged (`category`). Output in `runs/` is nev
 
 ### Reference results without AI
 
-Measured on 14/12/2026 on 26 259 usable blocks, just before 10 blocks containing credentials were
-removed from the dataset (the difference is negligible).
+Measured on 15/12/2026 on the 41 358 blocks of the dataset.
 
 | Strategy | Correct | Net score |
 | --- | ---: | ---: |
-| keep left | 34.0 % | −0.98 |
-| keep right | 27.2 % | −1.18 |
-| both sides | 14.2 % | −1.57 |
+| keep left | 32.8 % | −1.02 |
+| keep right | 29.3 % | −1.12 |
+| both sides | 11.0 % | −1.67 |
 | abstain | 0 % | 0.00 |
 
-A useful model has to beat keeping the left side (34 % correct) while making fewer mistakes:
+A useful model has to beat keeping the left side (33 % correct) while making fewer mistakes:
 abstaining on every block already scores 0, better than any of these strategies.
 
 ## How answers are judged

@@ -4,7 +4,7 @@
 |---|---|
 | [`OpenRouter/`](OpenRouter/README.md) | First iteration: a small script that sends one prompt to a model through [OpenRouter](https://openrouter.ai) and prints the reply |
 | [`MergeSolver/`](MergeSolver/README.md) | The backbone (`merge_resolver`): asks OpenRouter models to resolve Python merge conflicts and scores their answers |
-| [`dataset/`](dataset/README.md) | 31 791 merge-conflict blocks from 295 public repositories, with the developers' resolutions |
+| [`dataset/`](dataset/README.md) | 41 358 merge-conflict blocks from 293 public repositories, with the developers' resolutions |
 | `.env.example` | Template for the settings both folders share (key and model) |
 | `.env` | Your own key and model. **Never committed**: each person creates their own |
 

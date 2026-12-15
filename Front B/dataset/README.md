@@ -1,61 +1,77 @@
 # Dataset B: Python merge conflicts mined from public repositories
 
-**31 791 conflict blocks from 295 public GitHub repositories**, collected on 22/11/2026.
+**41 358 usable conflict blocks from 293 public GitHub repositories**, mined on 14–15/12/2026.
 Each block has what a model reads (base, left, right and surrounding context) and the
 resolution the developer actually committed, which is what a model's answer is compared with.
 
-This is every block extracted during the collection (32 378), minus the 577 blocks from
-repositories whose licence is unknown, missing or copyleft only (AGPL, LGPL), and 10 blocks that
-contain a credential (an access token, private keys in test files): those are not redistributed here.
-The earlier 7 221-block version applied extra filters that were only needed for training a model
-(prompt under 512 tokens, at most 30 blocks per repository, at most 20 lines per side...); the
-project now uses hosted models through OpenRouter, so those filters are dropped.
+Every block here is usable: its reference resolution was found in the merge commit and passed the
+checks below. Nothing needs to be skipped when evaluating.
 
 ## Files
 
 | File | Content |
 | --- | --- |
-| `blocks_01.jsonl` … `blocks_10.jsonl` | The blocks, one JSON object per line, grouped by repository (alphabetical). About 20 MB each |
-| `SHARDS.txt` | Blocks, size and first/last repository of each shard |
-| `repos.csv` | The 301 repositories mined (including the ones excluded for their licence): URL, detected licence, commit analysed, counters |
-| `manifest_collection.json` | Counters of the original collection (for the 7 221-block version) |
+| `blocks_01.jsonl` … `blocks_15.jsonl` | The blocks, one JSON object per line, grouped by repository (alphabetical, a repository never split across files). Under 20 MB each |
+| `index.csv` | One row per block: `id`, `repo`, `file` (which shard), `line` (line number in that shard), `resolution_kind`, `file_type`, `on_default_branch`, `merge_date`, `n_tokens` |
+| `repos.csv` | One row per repository: URL, licence, number of blocks, how many on the default branch, mix of resolution kinds, shard, blocks extracted, merges examined, why mining stopped, commit analysed |
+| `code/` | The code that built this folder (see below) |
+
+`index.csv` and `repos.csv` are for per-repository work: pick blocks, count them, or join them to
+evaluation results (`merge_resolver.evaluate` writes a results CSV with the same `id` and `repo`).
 
 Why plain JSONL: Git compresses every file itself, so gzip saves nothing in the repository; plain
 text keeps diffs readable and GitHub can show it. Shards stay well under GitHub's 50 MB warning and
 100 MB limit.
 
-## Usable blocks
-
-MergeSolver (`merge_resolver.evaluate`) reads every shard by default and skips the blocks it
-cannot score:
+## How it was built
 
 | | Blocks |
 | --- | ---: |
-| In this folder | 31 791 |
-| No reference resolution (context not found or ambiguous in the merge commit, file missing) | −5 161 |
-| Reference unreliable (conflict markers committed, invalid Python) | −230 |
-| Exact duplicates of another block | −114 |
-| **Usable for evaluation** | **26 249** |
+| Conflict blocks extracted from 294 repositories | 74 517 |
+| Reference resolution not found (context missing or ambiguous in the merge commit, file deleted) | −13 255 |
+| Developer committed conflict markers | −964 |
+| Developer's resolution is not valid Python while a side was | −156 |
+| Contains a credential (token, private key) | −17 |
+| Exact duplicate of another block (same snippet and resolution) | −1 296 |
+| Over the cap of 200 per repository (the oldest are dropped) | −17 471 |
+| **In this folder** | **41 358** |
 
-`--original-subset` restricts to the 7 221 blocks of the earlier version; `--default-branch-only`
-to merges on the default branch, whose resolutions are the most reliable.
+164 repositories reach the cap; 61 have fewer than 50 blocks because their history has few
+conflicts. About 20 % of blocks are on the default branch (8 295).
+Resolution kinds: `other` 14 948, `left` 11 890, `right` 10 722, `both` 3 729, `base` 69.
+
+To rebuild (Git ≥ 2.38, Python ≥ 3.9, no other package; several hours and a few GB of disk):
+
+```
+cd "Front B/dataset/code"
+python mine_many.py candidates.txt --shards shards --workdir clones --jobs 5 --max-merges 10000 --max-blocks-per-repo 0 --max-located-per-repo 300 --clone-timeout 1800 --pr-timeout 600 --mine-seconds 1200
+python build_usable.py --shards shards --out .. --cap 200
+```
+
+| Script | Role |
+| --- | --- |
+| `mine_many.py` | Clones each repository (with pull-request branches), runs `extract_conflicts.py`, deletes the clone. Can be stopped and restarted: finished repositories are skipped |
+| `extract_conflicts.py` | Replays every two-parent merge with `git merge-tree` (diff3), cuts each conflict with up to 20 lines of context, finds the developer's resolution. `current` mode extracts the conflicts of a merge in progress |
+| `build_usable.py` | Keeps the usable blocks, applies the cap, writes the shards, `index.csv` and `repos.csv` |
+| `consolidate.py` | Former step, from when a model was to be trained (train/validation split, 30-block cap); kept for reference |
+| `candidates.txt` | Original candidate list. The 2026-12 run used the 294 repositories with an accepted licence from the first collection |
+
+`mine_many.py` re-detects the licence of each repository; `build_usable.py` keeps a repository only
+if every licence file found is MIT, BSD-2-Clause, BSD-3-Clause or Apache-2.0.
 
 ## Fields
 
 | Field | Meaning |
 | --- | --- |
 | `id` | `repository:merge(12 chars):file:block number` |
-| `context_before`, `left`, `base`, `right`, `context_after` | The conflict in diff3 form and up to 20 lines of context on each side |
-| `resolution` | What the developer committed in place of the conflict (`null` when it could not be located) |
+| `context_before`, `left`, `base`, `right`, `context_after` | The conflict in diff3 form and up to 20 lines of context on each side, **as lists of lines** (`[]` is no line, `[""]` one empty line) |
+| `resolution` | What the developer committed in place of the conflict, as a list of lines |
 | `resolution_kind` | `left`, `right`, `base`, `both` (one side after the other) or `other` (combined or rewritten) |
 | `repo`, `repo_url`, `license` | Origin repository and its detected licence |
 | `merge_sha`, `merge_url`, `merge_date`, `parent_left`, `parent_right`, `merge_bases` | The merge commit replayed |
 | `file`, `file_type`, `block_index`, `start_line` | Where the block is (`file_type`: production, tests or metadata) |
 | `on_default_branch` | Whether the merge is in the history of the default branch |
-| `status`, `reject_reason` | `pending` for the 7 221 blocks of the earlier version; otherwise `rejected` and the filter that removed it |
 | `n_tokens`, `token_counter` | Estimated prompt length (regular expression, not a real tokenizer) |
-| `partition` | Train/validation split of the earlier version (`null` for the other blocks); no longer used |
-| `analyzed_version`, `collected_at` | Repository commit and time of the collection |
 
 To check a block by hand: clone `repo_url`, then
 `git -c merge.conflictStyle=diff3 merge-tree --write-tree <parent_left> <parent_right>`.
@@ -63,26 +79,29 @@ To check a block by hand: clone `repo_url`, then
 ## Reading it in Python
 
 ```python
-import glob, json
+import csv, glob, json
 blocks = [json.loads(line)
           for path in sorted(glob.glob("blocks_*.jsonl"))
           for line in open(path, encoding="utf-8")]
-assert len(blocks) == 31791
+assert len(blocks) == 41358
+
+repos = {r["repo"]: int(r["blocks"]) for r in csv.DictReader(open("repos.csv", encoding="utf-8"))}
 ```
+
+Or through MergeSolver: `ConflictDataset("blocks_*.jsonl", repos={"scipy/scipy"})`.
 
 ## Licences
 
-Every block comes from a repository under MIT, BSD-2-Clause, BSD-3-Clause or Apache-2.0, or
-offering one of them as a choice (e.g. `AGPL OR Apache-2.0`, used here under Apache-2.0), as detected from the licence files at the repository root (a heuristic, to
-check before any wider distribution). Each block keeps its `repo_url` and `license`: the code in it
-remains under that licence and belongs to its authors.
+Every block comes from a repository whose licence files are all MIT, BSD-2-Clause, BSD-3-Clause or
+Apache-2.0, as detected from the files at the repository root (a heuristic, to check before any
+wider distribution). Each block keeps its `repo_url` and `license`: the code in it remains under
+that licence and belongs to its authors.
 
 ## Known limits
 
-- **About 83 % of the usable blocks come from merges outside the default branch** (4 559 are on it), mostly pull-request
+- **About 80 % of blocks come from merges outside the default branch**, mostly pull-request
   branches where the author merged the main branch in. Their resolution is less certain: the pull
   request may have been abandoned or reworked. Use `--default-branch-only` for the most reliable set.
 - **Near-duplicates**: the same conflict can appear in several merges of one repository with a
   different context.
-- **Bias towards recent merges**: history was walked from newest to oldest.
-- Collection details and the extraction code are in the Drive folder *Dataset B - dépôts publics*.
+- **Bias towards recent merges**: history was walked from newest to oldest, and the cap keeps the newest.
