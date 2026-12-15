@@ -44,11 +44,11 @@ INK, MUTED, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 # How a block was settled. Right = green, wrong = red, by the word merge lighter and hatched.
 OUTCOMES = [  # key, legend label, colour, hatch
     ("wm_ok", "word merge (no AI): right", "#7fd492", "///"),
-    ("model_ok", "model: right", "#008a17", None),
+    ("model_ok", "right (model, or strategy without AI)", "#008a17", None),
     ("kept", "abstained (left to a human)", "#d4d4d4", None),
-    ("model_wrong", "model: wrong", "#dc3c3d", None),
+    ("model_wrong", "wrong (model, or strategy without AI)", "#dc3c3d", None),
     ("wm_wrong", "word merge (no AI): wrong", "#f4a3a3", "///"),
-    ("invalid", "model: unusable answer", "#6a4ce2", None),
+    ("invalid", "unusable: invalid Python, context changed or bad format", "#6a4ce2", None),
     ("cut", "model: answer cut off at the 2048-token limit", "#c5b9f6", "..."),
 ]
 ANSWER_LIMIT = 2048   # --max-new-tokens of the runs
@@ -88,9 +88,9 @@ def style(ax):
 
 
 def outcome_figure(prompt: str, runs: dict):
-    labels = [label for _, label in NO_AI] + [f"{label}" for _, label in MODELS]
+    labels = [f"{label} (no AI)" for _, label in NO_AI] + [f"word merge + {label}" for _, label in MODELS]
     names = [n for n, _ in NO_AI] + [f"{m}_{prompt}" for m, _ in MODELS]
-    fig, ax = plt.subplots(figsize=(10, 4.6))
+    fig, ax = plt.subplots(figsize=(10, 5.2))
     for y, name in enumerate(names):
         counts = {k: 0 for k, *_ in OUTCOMES}
         for r in runs[name]:
@@ -110,16 +110,14 @@ def outcome_figure(prompt: str, runs: dict):
     ax.set_yticks(range(len(names)), labels, fontsize=10, color=INK)
     ax.invert_yaxis()
     ax.axhline(len(NO_AI) - 0.5, color=AXIS, linewidth=1)
-    ax.text(201, len(NO_AI) - 0.62, "without AI", ha="left", va="bottom", fontsize=8, color=MUTED)
-    ax.text(201, len(NO_AI) - 0.38, "word merge, then model", ha="left", va="top", fontsize=8, color=MUTED)
     ax.set_xlim(0, 200)
     ax.set_xlabel(f"conflict blocks of {REPO} (200)", color=MUTED)
     style(ax)
     handles = [plt.Rectangle((0, 0), 1, 1, facecolor=c, hatch=h, edgecolor="white") for _, _, c, h in OUTCOMES]
-    ax.legend(handles, [l for _, l, *_ in OUTCOMES], ncol=3, frameon=False, fontsize=9,
+    ax.legend(handles, [l for _, l, *_ in OUTCOMES], ncol=2, frameon=False, fontsize=9,
               loc="lower left", bbox_to_anchor=(0, 1.0), labelcolor=INK)
     ax.set_title(f'How each conflict was settled: prompt "{prompt}"', loc="left", color=INK,
-                 fontsize=12, pad=46)
+                 fontsize=12, pad=70)
     fig.tight_layout()
     fig.savefig(OUT / f"1_outcomes_{prompt}.png", dpi=150)
     plt.close(fig)
@@ -146,7 +144,7 @@ def net_score_figure(reports: dict):
     ax.set_xlabel("net score = (right − 2 × wrong) / 200   ·   abstaining on everything scores 0",
                   color=MUTED, fontsize=9)
     style(ax)
-    ax.legend(frameon=False, fontsize=9, loc="lower right", labelcolor=INK)
+    ax.legend(frameon=False, fontsize=9, loc="lower left", labelcolor=INK)
     ax.set_title("Net score: word merge, then model", loc="left", color=INK, fontsize=12)
     fig.tight_layout()
     fig.savefig(OUT / "2_net_score.png", dpi=150)
@@ -154,7 +152,8 @@ def net_score_figure(reports: dict):
 
 
 def by_kind_figure(runs: dict):
-    kinds = [k for k in KIND_ORDER if any(r["resolution_kind"] == k for r in runs["baseline_left"])]
+    kinds = [k for k in KIND_ORDER                      # leave out kinds with too few blocks to show
+             if sum(r["resolution_kind"] == k for r in runs["baseline_left"]) >= 5]
     totals = {k: sum(r["resolution_kind"] == k for r in runs["baseline_left"]) for k in kinds}
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), sharey=True)
     colours = ["#257de0", "#f47230", "#00b894"]
@@ -197,8 +196,8 @@ def cost_figure(reports: dict):
     ax.invert_yaxis()
     ax.set_xlabel("US dollars charged by OpenRouter for the blocks sent to the model", color=MUTED, fontsize=9)
     style(ax)
-    ax.set_xlim(0, max(r["usage"]["cost"] for r in reports.values() if "usage" in r) * 1.6)
-    ax.legend(frameon=False, fontsize=9, loc="lower right", labelcolor=INK)
+    ax.set_xlim(0, max(r["usage"]["cost"] for r in reports.values() if "usage" in r) * 1.9)
+    ax.legend(frameon=False, fontsize=9, loc="upper right", labelcolor=INK)
     ax.set_title("Cost of each run", loc="left", color=INK, fontsize=12)
     fig.tight_layout()
     fig.savefig(OUT / "4_cost.png", dpi=150)
@@ -266,7 +265,9 @@ def walkthrough(ex, runs: dict, model: str, label: str) -> str:
         "| model | prompt baseline | prompt v2 |", "| --- | --- | --- |",
     ]
     for m, lab in MODELS:
-        cells = [next(x for x in runs[f"{m}_{p}"] if x["id"] == ex.id)["category"] for p in PROMPTS]
+        short = {"wm_ok": "right (word merge)", "model_ok": "right", "kept": "abstained", "model_wrong": "wrong",
+                 "wm_wrong": "wrong (word merge)", "invalid": "unusable", "cut": "cut off"}
+        cells = [short[outcome(next(x for x in runs[f"{m}_{p}"] if x["id"] == ex.id))] for p in PROMPTS]
         lines.append(f"| {lab} | {cells[0]} | {cells[1]} |")
     return "\n".join(lines) + "\n"
 

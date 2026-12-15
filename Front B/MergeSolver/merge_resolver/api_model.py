@@ -135,7 +135,7 @@ class APIResolver:
                 time.sleep(float(pause) if pause and pause.replace(".", "", 1).isdigit()
                            else min(60.0, 2.0 ** attempt))
                 continue
-            except (urllib.error.URLError, TimeoutError) as exc:
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:   # incl. connection reset
                 if attempt == self.max_retries:
                     raise RuntimeError(f"{self.provider} unreachable: {exc}") from exc
                 time.sleep(min(60.0, 2.0 ** attempt))
