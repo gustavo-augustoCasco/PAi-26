@@ -19,7 +19,17 @@ Drawn by `code/plot_dataset.py`.
 
 ![Estimated cost of one evaluation](figures/7_cost_estimate.png)
 
-The cost figure (`code/plot_cost.py`) uses OpenRouter's prices of the day it is run. It assumes the model sends back the snippet only: reasoning ("thinking") tokens are not counted and can multiply the cost of the answers several times. Start with `--sample` runs.
+The cost figure (`code/plot_cost.py`) uses OpenRouter's prices of the day it is run.
+
+- **Prompts: 47 964 844 tokens**, the sum of `n_tokens` over the 41 358 blocks. Each prompt is
+  the instruction (102 tokens) plus the snippet (context + conflict with its markers).
+- **Answers: about 43 746 328 tokens.** The model is asked to send back the whole snippet, so an
+  answer is the prompt minus the instruction: 47 964 844 − 41 358 × 102 = 43 746 328. This is an
+  upper value: a resolved snippet loses the markers and usually one side, so it is shorter; an
+  abstention (conflict returned unchanged) is exactly this length.
+- **Cost per model** = prompt tokens × input price + answer tokens × output price.
+
+It assumes the model sends back the snippet only: reasoning ("thinking") tokens are not counted and can multiply the cost of the answers several times. Start with `--sample` runs.
 
 ## Files
 
