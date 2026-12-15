@@ -12,7 +12,7 @@ from merge_resolver.api_model import APIResolver
 from merge_resolver.baselines import BaselineResolver
 from merge_resolver.data import ConflictDataset, Example
 from merge_resolver.evaluate import evaluate
-from merge_resolver.prompts import build_prompt
+from merge_resolver.prompts import build_prompt, full_answer
 from merge_resolver.scoring import classify, summarize
 from merge_resolver.wordmerge import word_merge
 
@@ -246,3 +246,31 @@ def test_prompt_v2_is_a_system_and_user_pair_with_the_file_path():
     # The baselines read the snippet from the user message: same answer with both prompts.
     left = BaselineResolver("left")
     assert left.resolve((system, user)) == left.resolve(ex.prompt) == ex.with_side("left")
+
+
+def test_prompt_v2plus_answers_hold_the_resolution_only():
+    class Model:   # answers like a model given v2plus: explanation, then the resolution alone
+        def __init__(self, block):
+            self.block = block
+
+        def generate(self, prompts, num_samples=1, max_new_tokens=0, temperature=0.0):
+            assert "only the lines that replace the conflict" in prompts[0][0]
+            return [[type("A", (), {"text": f"Both kept.\n```python\n{self.block}\n```"})()]]
+
+    cats = lambda block: evaluate(Model(block), [EX], prompt="v2plus")[1][0]["category"]
+    assert cats(RESOLUTION) == "text_identical"
+    assert cats("ABSTAIN") == "conflict_kept"
+    assert cats(LEFT) == "different"
+    assert full_answer("no block", EX, "v2plus") == "no block"
+    # The baselines answer the whole snippet: unaffected by v2plus.
+    assert evaluate(BaselineResolver("abstain"), [EX], prompt="v2plus")[1][0]["category"] == "conflict_kept"
+
+
+def test_prompt_lambda_states_the_scoring_in_numbers():
+    original, _ = build_prompt(EX, "v2")
+    assert "costs twice as much" in original
+    for name, abstain in (("v2", "returning the snippet unchanged"), ("v2plus", "answering ABSTAIN")):
+        assert f"a wrong one loses 1.5 points, and {abstain} scores 0." in build_prompt(EX, name, 1.5)[0]
+        assert "loses 1 point," in build_prompt(EX, name, 1)[0]
+        assert "twice" not in build_prompt(EX, name, 2)[0]
+    assert build_prompt(EX, "baseline", 1.5) == EX.prompt      # the original prompt never mentions it

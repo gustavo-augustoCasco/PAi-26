@@ -5,6 +5,7 @@ into demo/openmdao/:
 
     1_outcomes_baseline.png  how each block was settled, prompt "baseline"
     1_outcomes_v2.png        the same with prompt "v2"
+    1_outcomes_v2plus.png    the same with prompt "v2+" (resolution only)
     2_net_score.png          net score of every pipeline vs the strategies without AI
     3_by_kind.png            share correct by what the developer did (kept left, right, both, other)
     4_cost.png               what each run cost on OpenRouter
@@ -28,14 +29,16 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 
 from merge_resolver.data import ConflictDataset              # noqa: E402
-from merge_resolver.prompts import V2_SYSTEM, build_prompt   # noqa: E402
+from merge_resolver.prompts import build_prompt, full_answer   # noqa: E402
 from merge_resolver.scoring import CORRECT, run_checks       # noqa: E402
 
 REPO = "OpenMDAO/OpenMDAO"
 RUNS = ROOT / "runs" / "openmdao"
 OUT = HERE / "openmdao"
 MODELS = [("haiku", "Haiku 5.5"), ("sonnet", "Sonnet 5.5"), ("opus", "Opus 5.5")]
-PROMPTS = ["baseline", "v2"]
+PROMPTS = ["baseline", "v2", "v2plus"]
+SHOWN = {"baseline": "baseline", "v2": "v2", "v2plus": "v2+"}           # names in figures and text
+PROMPT_COLOURS = {"baseline": "#9dc8f7", "v2": "#257de0", "v2plus": "#0e3d7e"}
 NO_AI = [("baseline_left", "keep left"), ("baseline_right", "keep right"),
          ("baseline_both", "keep both"), ("baseline_abstain", "abstain"),
          ("wordmerge_only", "word merge only")]
@@ -116,7 +119,7 @@ def outcome_figure(prompt: str, runs: dict):
     handles = [plt.Rectangle((0, 0), 1, 1, facecolor=c, hatch=h, edgecolor="white") for _, _, c, h in OUTCOMES]
     ax.legend(handles, [l for _, l, *_ in OUTCOMES], ncol=2, frameon=False, fontsize=9,
               loc="lower left", bbox_to_anchor=(0, 1.0), labelcolor=INK)
-    ax.set_title(f'How each conflict was settled: prompt "{prompt}"', loc="left", color=INK,
+    ax.set_title(f'How each conflict was settled: prompt "{SHOWN[prompt]}"', loc="left", color=INK,
                  fontsize=12, pad=70)
     fig.tight_layout()
     fig.savefig(OUT / f"1_outcomes_{prompt}.png", dpi=150)
@@ -124,13 +127,12 @@ def outcome_figure(prompt: str, runs: dict):
 
 
 def net_score_figure(reports: dict):
-    fig, ax = plt.subplots(figsize=(8, 3.6))
-    colours = {"baseline": "#84b9f3", "v2": "#257de0"}
+    fig, ax = plt.subplots(figsize=(8, 4.2))
     for i, (m, label) in enumerate(MODELS):
         for j, p in enumerate(PROMPTS):
             v = reports[f"{m}_{p}"]["overall"]["net_score"]
-            y = i + (j - 0.5) * 0.36
-            ax.barh(y, v, height=0.32, color=colours[p], label=f'prompt "{p}"' if i == 0 else None)
+            y = i + (j - 1) * 0.27
+            ax.barh(y, v, height=0.25, color=PROMPT_COLOURS[p], label=f'prompt "{SHOWN[p]}"' if i == 0 else None)
             ax.text(v + (0.01 if v >= 0 else -0.01), y, f"{v:+.2f}", va="center",
                     ha="left" if v >= 0 else "right", fontsize=9, color=INK)
     for name, label, ls in [("baseline_left", "keep left", ":"), ("wordmerge_only", "word merge only", "--")]:
@@ -155,7 +157,7 @@ def by_kind_figure(runs: dict):
     kinds = [k for k in KIND_ORDER                      # leave out kinds with too few blocks to show
              if sum(r["resolution_kind"] == k for r in runs["baseline_left"]) >= 5]
     totals = {k: sum(r["resolution_kind"] == k for r in runs["baseline_left"]) for k in kinds}
-    fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), sharey=True)
+    fig, axes = plt.subplots(1, len(PROMPTS), figsize=(14, 3.6), sharey=True)
     colours = ["#257de0", "#f47230", "#00b894"]
     for ax, p in zip(axes, PROMPTS):
         for i, (m, label) in enumerate(MODELS):
@@ -164,7 +166,7 @@ def by_kind_figure(runs: dict):
             xs = [x + (i - 1) * 0.26 for x in range(len(kinds))]
             ax.bar(xs, share, width=0.24, color=colours[i], label=label)
         ax.set_xticks(range(len(kinds)), [f"{k}\n({totals[k]} blocks)" for k in kinds], color=INK, fontsize=9)
-        ax.set_title(f'prompt "{p}"', loc="left", color=INK, fontsize=11)
+        ax.set_title(f'prompt "{SHOWN[p]}"', loc="left", color=INK, fontsize=11)
         ax.set_ylim(0, 1)
         for s in ("top", "right"):
             ax.spines[s].set_visible(False)
@@ -175,7 +177,7 @@ def by_kind_figure(runs: dict):
         ax.set_axisbelow(True)
     axes[0].yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0))
     axes[0].set_ylabel("right (word merge + model)", color=MUTED)
-    axes[1].legend(frameon=False, fontsize=9, labelcolor=INK)
+    axes[-1].legend(frameon=False, fontsize=9, labelcolor=INK)
     fig.suptitle("Share right, by what the developer did", x=0.01, ha="left", color=INK, fontsize=12)
     fig.tight_layout()
     fig.savefig(OUT / "3_by_kind.png", dpi=150)
@@ -183,13 +185,13 @@ def by_kind_figure(runs: dict):
 
 
 def cost_figure(reports: dict):
-    fig, ax = plt.subplots(figsize=(8, 3))
-    colours = {"baseline": "#84b9f3", "v2": "#257de0"}
+    fig, ax = plt.subplots(figsize=(8, 3.8))
     for i, (m, label) in enumerate(MODELS):
         for j, p in enumerate(PROMPTS):
             u = reports[f"{m}_{p}"]["usage"]
-            y = i + (j - 0.5) * 0.36
-            ax.barh(y, u["cost"], height=0.32, color=colours[p], label=f'prompt "{p}"' if i == 0 else None)
+            y = i + (j - 1) * 0.27
+            ax.barh(y, u["cost"], height=0.25, color=PROMPT_COLOURS[p],
+                    label=f'prompt "{SHOWN[p]}"' if i == 0 else None)
             ax.text(u["cost"], y, f"  ${u['cost']:.2f}   ({u['prompt_tokens'] / 1000:.0f}k in, "
                     f"{u['completion_tokens'] / 1000:.0f}k out)", va="center", fontsize=8, color=INK)
     ax.set_yticks(range(len(MODELS)), [l for _, l in MODELS], color=INK)
@@ -229,8 +231,8 @@ def verdict(r: dict) -> str:
     return CATEGORY_TEXT[r["category"]]
 
 
-def answer_section(r: dict, ex) -> list[str]:
-    c = run_checks(r["response"], ex)
+def answer_section(r: dict, ex, prompt: str = "v2") -> list[str]:
+    c = run_checks(full_answer(r["response"], ex, prompt), ex)
     checks = (f"one code block: {'yes' if c.one_block else 'no'} · context unchanged: "
               f"{'yes' if c.context_ok else 'no'} · valid Python: "
               f"{'n/a' if c.syntax_ok is None else 'yes' if c.syntax_ok else 'no'}")
@@ -240,6 +242,9 @@ def answer_section(r: dict, ex) -> list[str]:
 def walkthrough(ex, runs: dict, model: str, label: str) -> str:
     r = next(r for r in runs[f"{model}_v2"] if r["id"] == ex.id)
     system, user = build_prompt(ex, "v2")
+    r2 = next(r for r in runs[f"{model}_v2plus"] if r["id"] == ex.id)
+    system2, _ = build_prompt(ex, "v2plus")
+    head2 = system2.split("\n\nAnswer format:")[1]
     lines = [
         f"# Walkthrough: one conflict of {REPO}, step by step", "",
         "*Generated by `demo/openmdao_report.py`.*", "",
@@ -261,21 +266,31 @@ def walkthrough(ex, runs: dict, model: str, label: str) -> str:
         "## 5. Automatic checks and comparison with the developer", "",
         *answer_section(r, ex),
         "The developer's committed version of the snippet:", "", fence(ex.reference), "",
-        "## 6. The same block with the other models and prompts", "",
-        "| model | prompt baseline | prompt v2 |", "| --- | --- | --- |",
+        "## 6. The same block with prompt v2+ (resolution only)", "",
+        "Prompt v2+ is v2 with a different answer format: the model writes only the lines that "
+        "replace the conflict, not the whole snippet. The program puts the context back before "
+        "checking, so the verdict is comparable. The system message ends with:", "",
+        fence("Answer format:" + head2, "text"), "",
+        f"{label} answered:", "", r2["response"], "",
+        *answer_section(r2, ex, "v2plus"),
+        f"Answer length: {r2['usage'].get('completion_tokens', '?')} tokens with v2+, "
+        f"{r['usage'].get('completion_tokens', '?')} with v2.", "",
+        "## 7. The same block with the other models and prompts", "",
+        "| model | " + " | ".join(f"prompt {SHOWN[p]}" for p in PROMPTS) + " |",
+        "| --- |" + " --- |" * len(PROMPTS),
     ]
     for m, lab in MODELS:
         short = {"wm_ok": "right (word merge)", "model_ok": "right", "kept": "abstained", "model_wrong": "wrong",
                  "wm_wrong": "wrong (word merge)", "invalid": "unusable", "cut": "cut off"}
         cells = [short[outcome(next(x for x in runs[f"{m}_{p}"] if x["id"] == ex.id))] for p in PROMPTS]
-        lines.append(f"| {lab} | {cells[0]} | {cells[1]} |")
+        lines.append(f"| {lab} | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
 
 def examples(data: dict, runs: dict, picks: dict[str, list[str]]) -> str:
     out = [f"# More examples from {REPO}", "", "*Generated by `demo/openmdao_report.py`.* "
-           "Every answer is from prompt v2. For each block: the conflict, the developer's "
-           "resolution, then each model's answer and verdict.", ""]
+           "Blocks chosen from the prompt v2 results. For each block: the conflict, the developer's "
+           "resolution, then each model's answer and verdict with prompts v2 and v2+.", ""]
     for title, ids in picks.items():
         out += [f"## {title}", ""]
         for i in ids:
@@ -286,10 +301,45 @@ def examples(data: dict, runs: dict, picks: dict[str, list[str]]) -> str:
                     "Developer's resolution (the lines that replace the conflict):", "",
                     fence("\n".join(ex.resolution) or "# (nothing: the conflict was deleted)"), ""]
             for m, lab in MODELS:
-                r = next(x for x in runs[f"{m}_v2"] if x["id"] == i)
-                out += [f"**{lab}**: {verdict(r)}", "",
-                        "<details><summary>answer</summary>", "", r["response"], "", "</details>", ""]
+                for p in ("v2", "v2plus"):
+                    r = next(x for x in runs[f"{m}_{p}"] if x["id"] == i)
+                    out += [f"**{lab}, prompt {SHOWN[p]}**: {verdict(r)}", "",
+                            "<details><summary>answer</summary>", "", r["response"], "", "</details>", ""]
     return "\n".join(out)
+
+
+def results(reports: dict, runs: dict) -> str:
+    """One page: what was run, the numbers, the figures."""
+    def row(name, label, cost=True):
+        o, t, n = (reports[name][k] for k in ("overall", "trivial", "non_trivial"))
+        cut = sum(outcome(r) == "cut" for r in runs[name])
+        c = f"${reports[name]['usage']['cost']:.2f}" if cost and "usage" in reports[name] else "free"
+        return (f"| {label} | {o['correct']:.0%} | {o['abstained']:.0%} | "
+                f"{o['precision'] or 0:.0%} | {o['net_score']:+.2f} | "
+                f"{t['correct']:.0%} / {n['correct']:.0%} | {cut} | {c} |")
+    lines = [f"# Results on {REPO}", "", "*Generated by `demo/openmdao_report.py`.*", "",
+             f"200 conflict blocks of {REPO}. Each block goes first through the word-level merge "
+             "(no AI); the 158 it cannot merge go to the model. Three prompts: **baseline** (the "
+             "original instruction), **v2** (system message explaining diff3, cost of a wrong answer "
+             "stated, file path, short explanation before the code) and **v2+** (v2, but the model "
+             "returns only the lines that replace the conflict).", "",
+             "| method | right | left to a human | precision | net score | right: kept one side / other | cut off | cost |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for name, label in NO_AI:
+        if name != "baseline_abstain":
+            lines.append(row(name, f"{label} (no AI)", cost=False))
+    for m, lab in MODELS:
+        for p in PROMPTS:
+            lines.append(row(f"{m}_{p}", f"word merge + {lab}, prompt {SHOWN[p]}"))
+    lines += ["", "**Right**: same code as the developer committed. **Left to a human**: the conflict is "
+              "returned unchanged (abstention). **Precision**: right among the blocks answered. "
+              "**Net score** = (right − 2 × wrong) / 200; abstaining on everything scores 0. "
+              "**Kept one side / other**: right among the blocks where the developer kept one side as is "
+              "(113) and among the others (87). **Cut off**: answers stopped at the 2048-token limit.", ""]
+    lines += [f"![outcomes, prompt {SHOWN[p]}](1_outcomes_{p}.png)" for p in PROMPTS]
+    lines += ["", "![net score](2_net_score.png)", "", "![by kind](3_by_kind.png)", "",
+              "![cost](4_cost.png)", ""]
+    return "\n".join(lines)
 
 
 def main():
@@ -302,6 +352,8 @@ def main():
     net_score_figure(reports)
     by_kind_figure(runs)
     cost_figure(reports)
+
+    (OUT / "results.md").write_text(results(reports, runs), encoding="utf-8")
 
     data = {e.id: e for e in ConflictDataset(str(ROOT.parent / "dataset" / "blocks_*.jsonl"),
                                              repos={REPO}).examples}

@@ -56,7 +56,8 @@ and repositories in a spreadsheet or pandas. Output in `runs/` is never committe
 | `--cache <file>` | Keep every answer; a run stopped by an error resumes without paying twice |
 | `--requests-per-minute N` | Pace of API calls (default 20) |
 | `--max-new-tokens N` | Longest answer allowed (default 2048) |
-| `--prompt baseline\|v2` | What the model reads (`merge_resolver/prompts.py`). `baseline` (default): the original instruction in one message. `v2`: a system message that explains diff3, says a wrong answer costs twice an abstention and asks for a 1–3 sentence explanation before the code; the user message gives the file path and the snippet |
+| `--prompt baseline\|v2\|v2plus` | What the model reads (`merge_resolver/prompts.py`). `baseline` (default): the original instruction in one message. `v2`: a system message that explains diff3, says a wrong answer costs twice an abstention and asks for a 1–3 sentence explanation before the code; the user message gives the file path and the snippet. `v2plus` (v2+): as v2, but the model returns only the lines that replace the conflict, or `ABSTAIN`; the program puts the context back before scoring |
+| `--prompt-lambda λ` | v2 / v2plus: state the scoring in plain numbers ("a right resolution earns 1 point, a wrong one loses λ points, and returning the snippet unchanged scores 0") instead of the original "costs twice as much" |
 | `--word-merge` | First merge word by word without AI (`merge_resolver/wordmerge.py`); only the blocks it cannot merge go to the model. Each row's `solved_by` says which step answered |
 | `--api-base <URL>` | Another OpenAI-compatible provider instead of OpenRouter (key in `LLM_API_KEY`) |
 
@@ -94,6 +95,14 @@ developer's resolution:
 The first three count as **correct**, the last two as **wrong**.
 **Net score** = (correct − λ × wrong) / total, with λ = 2, so a wrong answer costs more than an
 abstention. **Precision** = correct / (correct + wrong). Change λ with `--lam`.
+
+## Grid of experiments
+
+[`experiments/grid.csv`](experiments/grid.csv) lists every configuration tested (repositories,
+prompt, wording, λ in the prompt, λ of the score, model), one per row; add rows to test more.
+`python experiments/run_grid.py` runs only what is missing, then writes the scores of every
+configuration to `experiments/results.csv` (`--dry-run` lists what would be sent to the API first).
+Configurations that differ only in the λ of the score share their answers: rescoring costs nothing.
 
 ## Layout
 

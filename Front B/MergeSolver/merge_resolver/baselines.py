@@ -24,6 +24,7 @@ class Answer:
 
 
 class BaselineResolver:
+    full_snippet = True     # always answers with the whole snippet, whatever the prompt asks
     def __init__(self, strategy: str):
         if strategy not in STRATEGIES:
             raise ValueError(f"unknown strategy {strategy!r}: choose among {', '.join(STRATEGIES)}")

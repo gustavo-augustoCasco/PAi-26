@@ -17,7 +17,7 @@ import json
 from pathlib import Path
 
 from .data import ConflictDataset
-from .prompts import PROMPTS, build_prompt
+from .prompts import PROMPTS, build_prompt, full_answer
 from .scoring import classify, summarize
 from .wordmerge import word_merge
 
@@ -35,7 +35,7 @@ def word_merge_answer(ex) -> str | None:
 
 def evaluate(model, examples, *, batch_size: int = 4, max_new_tokens: int = 2048,
              lam: float = 2.0, progress: bool = False, prompt: str = "baseline",
-             use_word_merge: bool = False) -> tuple[dict, list[dict]]:
+             use_word_merge: bool = False, prompt_lam: float | None = None) -> tuple[dict, list[dict]]:
     """Run the model greedily on `examples`.
 
     `model` only needs a generate(prompts, num_samples, max_new_tokens, temperature) method
@@ -45,9 +45,11 @@ def evaluate(model, examples, *, batch_size: int = 4, max_new_tokens: int = 2048
     progress=True prints "done/total" as it goes (useful for slow API models).
     """
     rows = []
+    rebuild = not getattr(model, "full_snippet", False)   # the baselines answer whole snippets
 
     def add(ex, text, solved_by, usage=None):
-        outcome = classify(text, ex)
+        scored = full_answer(text, ex, prompt) if solved_by == "model" and rebuild else text
+        outcome = classify(scored, ex)      # the row keeps the model's own answer (text)
         rows.append({
             "id": ex.id, "repo": ex.repo, "source": ex.source,
             "resolution_kind": ex.resolution_kind, "category": outcome.category,
@@ -67,7 +69,7 @@ def evaluate(model, examples, *, batch_size: int = 4, max_new_tokens: int = 2048
         batch = to_model[start:start + batch_size]
         if progress and (start // batch_size) % max(1, len(to_model) // (100 * batch_size)) == 0:
             print(f"\r{start}/{len(to_model)} conflicts sent to the model", end="", flush=True)
-        answers = model.generate([build_prompt(ex, prompt) for ex in batch], num_samples=1,
+        answers = model.generate([build_prompt(ex, prompt, prompt_lam) for ex in batch], num_samples=1,
                                  max_new_tokens=max_new_tokens, temperature=0.0)
         for ex, answer in zip(batch, answers):
             add(ex, answer[0].text, "model", getattr(answer[0], "usage", None))
@@ -139,6 +141,9 @@ def main():
     ap.add_argument("--max-new-tokens", type=int, default=2048)
     ap.add_argument("--prompt", choices=PROMPTS, default="baseline",
                     help="what the model reads (see prompts.py); default: the original instruction")
+    ap.add_argument("--prompt-lambda", type=float,
+                    help="v2/v2plus: state the scoring with this cost of a wrong answer, in clear "
+                         "numbers (default: the original wording, 'twice as much')")
     ap.add_argument("--word-merge", action="store_true",
                     help="first try a word-level merge without AI; ask the model only when it fails")
     ap.add_argument("--lam", type=float, default=2.0, help="cost of a wrong resolution in the net score")
@@ -153,12 +158,14 @@ def main():
     try:
         report, rows = evaluate(model, examples, batch_size=args.batch_size,
                                 max_new_tokens=args.max_new_tokens, lam=args.lam, progress=True,
-                                prompt=args.prompt, use_word_merge=args.word_merge)
+                                prompt=args.prompt, use_word_merge=args.word_merge,
+                                prompt_lam=args.prompt_lambda)
     except RuntimeError as exc:   # API problem: bad or expired key, no credits, unknown model...
         resume = " Answers already received are in the --cache file; run again to resume." if args.cache else ""
         raise SystemExit(f"\n{exc}{resume}") from None
     model_name = getattr(model, "model", None) or args.model   # the real model ID for 'api'
-    report["meta"] = {"model": model_name, "prompt": args.prompt, "word_merge": args.word_merge,
+    report["meta"] = {"model": model_name, "prompt": args.prompt, "prompt_lambda": args.prompt_lambda,
+                      "word_merge": args.word_merge,
                       "data": args.data, "repos": args.repos,
                       "default_branch_only": args.default_branch_only,
                       "blocks_usable": len(data), "blocks_evaluated": len(examples),
