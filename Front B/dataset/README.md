@@ -4,6 +4,8 @@
 Each block has what a model reads (base, left, right and surrounding context) and the
 resolution the developer actually committed, which is what a model's answer is compared with.
 
+![Overview of the dataset](figures/overview.png)
+
 Every block here is usable: its reference resolution was found in the merge commit and passed the
 checks below. Nothing needs to be skipped when evaluating.
 
@@ -52,6 +54,7 @@ python build_usable.py --shards shards --out .. --cap 200
 | --- | --- |
 | `mine_many.py` | Clones each repository (with pull-request branches), runs `extract_conflicts.py`, deletes the clone. Can be stopped and restarted: finished repositories are skipped |
 | `extract_conflicts.py` | Replays every two-parent merge with `git merge-tree` (diff3), cuts each conflict with up to 20 lines of context, finds the developer's resolution. `current` mode extracts the conflicts of a merge in progress |
+| `plot_dataset.py` | Draws `figures/overview.png` from `index.csv` and `repos.csv` (needs `matplotlib`); `--repos` for a subset |
 | `build_usable.py` | Keeps the usable blocks, applies the cap, writes the shards, `index.csv` and `repos.csv` |
 | `consolidate.py` | Former step, from when a model was to be trained (train/validation split, 30-block cap); kept for reference |
 | `candidates.txt` | Original candidate list. The 2026-12 run used the 294 repositories with an accepted licence from the first collection |
