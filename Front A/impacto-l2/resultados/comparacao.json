@@ -1,0 +1,146 @@
+[
+  {
+    "caso": "caso-1-simulado",
+    "escopo": [
+      "src/requests"
+    ],
+    "commit_antes": "b25c87d7cb8d6a18a37fa12442b5f883f9e41741",
+    "commit_depois": "8f5625c86b4afe6c1db319ff0cbe373b9067fde1",
+    "esperado": {
+      "funcao": "requests.utils.requote_uri",
+      "arquivo": "src/requests/utils.py",
+      "linha": 650,
+      "chamador": "requests.models.PreparedRequest.prepare_url",
+      "local": "src/requests/models.py:480",
+      "compatibilidade": "incompativel"
+    },
+    "obtido": {
+      "funcao": "requests.utils.requote_uri",
+      "chamada_rotulada": {
+        "chamador": "requests.models.PreparedRequest.prepare_url",
+        "arquivo": "src/requests/models.py",
+        "linha": 480,
+        "expressao": "requote_uri",
+        "chamado": "requests.utils.requote_uri",
+        "trecho": "requote_uri(urlunparse([scheme, netloc, path, None, query, fragment]))",
+        "dependencia_direta": true,
+        "compatibilidade": "incompativel",
+        "justificativa": "Falta o argumento obrigatório safe_with_percent (somente por nome)."
+      },
+      "resumo": {
+        "arquivos_indexados": 18,
+        "definicoes": 240,
+        "ligacoes": 115,
+        "nao_resolvidas": 792,
+        "funcoes_alteradas": 1,
+        "funcoes_a_revisar": 2,
+        "locais_de_chamada": 3,
+        "compativel": 0,
+        "incompativel": 3,
+        "inconclusiva": 0
+      }
+    },
+    "verificacoes": {
+      "funcao_e_definicao": true,
+      "chamador_arquivo_e_linha": true,
+      "compatibilidade": true
+    },
+    "aprovado": true,
+    "outras_chamadas_sem_rotulo": [
+      {
+        "chamador": "requests.sessions.SessionRedirectMixin.resolve_redirects",
+        "arquivo": "src/requests/sessions.py",
+        "linha": 215,
+        "expressao": "requote_uri",
+        "chamado": "requests.utils.requote_uri",
+        "trecho": "requote_uri(url)",
+        "dependencia_direta": true,
+        "compatibilidade": "incompativel",
+        "justificativa": "Falta o argumento obrigatório safe_with_percent (somente por nome)."
+      },
+      {
+        "chamador": "requests.sessions.SessionRedirectMixin.resolve_redirects",
+        "arquivo": "src/requests/sessions.py",
+        "linha": 217,
+        "expressao": "requote_uri",
+        "chamado": "requests.utils.requote_uri",
+        "trecho": "requote_uri(url)",
+        "dependencia_direta": true,
+        "compatibilidade": "incompativel",
+        "justificativa": "Falta o argumento obrigatório safe_with_percent (somente por nome)."
+      }
+    ]
+  },
+  {
+    "caso": "caso-2-historico",
+    "escopo": [
+      "requests"
+    ],
+    "commit_antes": "bd3cf95e34aa49c8d764c899672048df107e0d70",
+    "commit_depois": "751b35c346e1cf373fcf4b2f19683ebfbd9dae3d",
+    "esperado": {
+      "funcao": "requests.utils.requote_uri",
+      "arquivo": "requests/utils.py",
+      "linha": 415,
+      "chamador": "requests.models.PreparedRequest.prepare_url",
+      "local": "requests/models.py:402",
+      "compatibilidade": "compativel"
+    },
+    "obtido": {
+      "funcao": "requests.utils.requote_uri",
+      "chamada_rotulada": {
+        "chamador": "requests.models.PreparedRequest.prepare_url",
+        "arquivo": "requests/models.py",
+        "linha": 402,
+        "expressao": "requote_uri",
+        "chamado": "requests.utils.requote_uri",
+        "trecho": "requote_uri(urlunparse([scheme, netloc, path, None, query, fragment]))",
+        "dependencia_direta": true,
+        "compatibilidade": "compativel",
+        "justificativa": "A assinatura aceita os argumentos fornecidos. O comportamento pode mudar."
+      },
+      "resumo": {
+        "arquivos_indexados": 79,
+        "definicoes": 533,
+        "ligacoes": 152,
+        "nao_resolvidas": 1555,
+        "funcoes_alteradas": 1,
+        "funcoes_a_revisar": 2,
+        "locais_de_chamada": 3,
+        "compativel": 3,
+        "incompativel": 0,
+        "inconclusiva": 0
+      }
+    },
+    "verificacoes": {
+      "funcao_e_definicao": true,
+      "chamador_arquivo_e_linha": true,
+      "compatibilidade": true
+    },
+    "aprovado": true,
+    "outras_chamadas_sem_rotulo": [
+      {
+        "chamador": "requests.sessions.SessionRedirectMixin.resolve_redirects",
+        "arquivo": "requests/sessions.py",
+        "linha": 135,
+        "expressao": "requote_uri",
+        "chamado": "requests.utils.requote_uri",
+        "trecho": "requote_uri(url)",
+        "dependencia_direta": true,
+        "compatibilidade": "compativel",
+        "justificativa": "A assinatura aceita os argumentos fornecidos. O comportamento pode mudar."
+      },
+      {
+        "chamador": "requests.sessions.SessionRedirectMixin.resolve_redirects",
+        "arquivo": "requests/sessions.py",
+        "linha": 137,
+        "expressao": "requote_uri",
+        "chamado": "requests.utils.requote_uri",
+        "trecho": "requote_uri(url)",
+        "dependencia_direta": true,
+        "compatibilidade": "compativel",
+        "justificativa": "A assinatura aceita os argumentos fornecidos. O comportamento pode mudar."
+      }
+    ]
+  }
+]
