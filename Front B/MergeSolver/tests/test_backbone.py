@@ -196,7 +196,7 @@ def test_openrouter_settings_come_from_env(monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     with pytest.raises(SystemExit, match="OPENROUTER_API_KEY not found"):
         APIResolver.from_env()
-    monkeypatch.setenv("OPENROUTER_API_KEY", "abf8f8")                 # prefix cut off
+    monkeypatch.setenv("OPENROUTER_API_KEY", "abc123")                 # prefix cut off
     with pytest.raises(SystemExit, match="looks incomplete"):
         APIResolver.from_env()
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-test")
