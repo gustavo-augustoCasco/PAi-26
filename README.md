@@ -10,7 +10,8 @@ PAi-26/
 │   ├── OpenRouter/     first iteration: one prompt to an OpenRouter model
 │   ├── MergeSolver/    the backbone (merge_resolver), using OpenRouter models
 │   └── dataset/        41 358 merge-conflict blocks (JSONL)
-├── Front C/      (reserved, empty for now)
+├── Front C/      Integration: one command routes a repository to Front A or B — see Front C/README.md
+│   └── Integrator/     pai.py: merge conflicts → Front B, uncommitted changes → Front A
 └── .gitignore    keeps .env files (API keys) out of GitHub
 ```
 

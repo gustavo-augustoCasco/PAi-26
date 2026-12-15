@@ -1,0 +1,5 @@
+# Front C itself uses only the Python standard library (Python 3.12+) and Git.
+# It runs the code of Front A (standard library only) and Front B (standard library;
+# python-dotenv is optional there). pytest is optional: the tests also run with
+#   python -m unittest discover -s tests
+pytest
