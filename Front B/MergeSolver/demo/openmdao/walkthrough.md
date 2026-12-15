@@ -166,10 +166,42 @@ class _VecData(object):
         self.is_scalar = shape == ()
 ```
 
-## 6. The same block with the other models and prompts
+## 6. The same block with prompt v2+ (resolution only)
 
-| model | prompt baseline | prompt v2 |
-| --- | --- | --- |
-| Haiku 5.5 | abstained | right |
-| Sonnet 5.5 | wrong | right |
-| Opus 5.5 | wrong | right |
+Prompt v2+ is v2 with a different answer format: the model writes only the lines that replace the conflict, not the whole snippet. The program puts the context back before checking, so the verdict is comparable. The system message ends with:
+
+````text
+Answer format: first, in one to three sentences, say what each side changed and what you
+kept. Then give, in one ```python code block, only the lines that replace the conflict: from
+the line after <<<<<<< left to the line before >>>>>>> right, markers excluded, with the
+indentation they must have in the file. Do not repeat the context. If the conflict must simply
+be deleted, give an empty code block. Write no other code block.
+
+When to abstain: a wrong resolution costs twice as much as no resolution. If you are not
+confident, for instance when the intent of the two sides is unclear or the right answer
+depends on code you cannot see, write only ABSTAIN inside the code block.
+````
+
+Opus 5.5 answered:
+
+Left added `_full_slice`, `_flat_full_indexer` and `_full_indexer` to the indexer import. Right added `combine_ranges` and dropped the `shape_to_len` import. I merged all the indexer names into one import and kept `shape_to_len`, since left's code may still use it and an unused import does no harm.
+
+```python
+from openmdao.utils.indexer import Indexer, indexer, _full_slice, _flat_full_indexer, \
+    _full_indexer, combine_ranges
+from openmdao.utils.array_utils import shape_to_len
+```
+
+Checks: one code block: yes · context unchanged: yes · valid Python: yes
+
+Verdict: **right: same code, only comments or spacing differ**
+
+Answer length: 345 tokens with v2+, 728 with v2.
+
+## 7. The same block with the other models and prompts
+
+| model | prompt baseline | prompt v2 | prompt v2+ |
+| --- | --- | --- | --- |
+| Haiku 5.5 | abstained | right | right |
+| Sonnet 5.5 | wrong | right | wrong |
+| Opus 5.5 | wrong | right | right |

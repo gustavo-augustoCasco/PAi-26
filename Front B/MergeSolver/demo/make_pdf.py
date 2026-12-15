@@ -31,8 +31,9 @@ pre { background: #f6f6f6; border: 1px solid #e7e7e7; padding: 6pt; font-size: 8
       white-space: pre-wrap; word-break: break-all; page-break-inside: auto; }
 pre code { background: none; padding: 0; font-size: 8pt; }
 pre .add { color: #006c10; } pre .del { color: #c22d2e; }
-table { border-collapse: collapse; width: 100%; margin: 6pt 0; table-layout: fixed; }
-th, td { border: 1px solid #d4d4d4; padding: 3pt 4pt; vertical-align: top; font-size: 8.5pt; word-break: break-all; }
+table { border-collapse: collapse; width: 100%; margin: 6pt 0; table-layout: auto; }
+th, td { border: 1px solid #d4d4d4; padding: 3pt 4pt; vertical-align: top; font-size: 8.5pt;
+         overflow-wrap: anywhere; hyphens: none; }
 th { background: #f3f3f3; text-align: left; } td code { background: none; font-size: 8pt; }
 img { max-width: 100%; } a { color: #1b64be; text-decoration: none; }
 .answer { border-left: 3px solid #d4d4d4; padding-left: 8pt; margin: 4pt 0 10pt; }

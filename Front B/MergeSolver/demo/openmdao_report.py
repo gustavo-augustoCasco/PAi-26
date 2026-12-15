@@ -9,6 +9,7 @@ into demo/openmdao/:
     2_net_score.png          net score of every pipeline vs the strategies without AI
     3_by_kind.png            share correct by what the developer did (kept left, right, both, other)
     4_cost.png               what each run cost on OpenRouter
+    5_lambda.png             right / abstained / wrong when the prompt states λ = 2, 1.5, 1
     walkthrough.md           one block followed from the conflict to the verdict
     examples.md              more blocks, by outcome, with every model's answer
 
@@ -47,11 +48,11 @@ INK, MUTED, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 # How a block was settled. Right = green, wrong = red, by the word merge lighter and hatched.
 OUTCOMES = [  # key, legend label, colour, hatch
     ("wm_ok", "word merge (no AI): right", "#7fd492", "///"),
-    ("model_ok", "right (model, or strategy without AI)", "#008a17", None),
+    ("model_ok", "model: right", "#008a17", None),
     ("kept", "abstained (left to a human)", "#d4d4d4", None),
-    ("model_wrong", "wrong (model, or strategy without AI)", "#dc3c3d", None),
+    ("model_wrong", "model: wrong", "#dc3c3d", None),
     ("wm_wrong", "word merge (no AI): wrong", "#f4a3a3", "///"),
-    ("invalid", "unusable: invalid Python, context changed or bad format", "#6a4ce2", None),
+    ("invalid", "model: unusable (invalid Python, context changed, bad format)", "#6a4ce2", None),
     ("cut", "model: answer cut off at the 2048-token limit", "#c5b9f6", "..."),
 ]
 ANSWER_LIMIT = 2048   # --max-new-tokens of the runs
@@ -91,9 +92,9 @@ def style(ax):
 
 
 def outcome_figure(prompt: str, runs: dict):
-    labels = [f"{label} (no AI)" for _, label in NO_AI] + [f"word merge + {label}" for _, label in MODELS]
-    names = [n for n, _ in NO_AI] + [f"{m}_{prompt}" for m, _ in MODELS]
-    fig, ax = plt.subplots(figsize=(10, 5.2))
+    labels = [f"word merge + {label}" for _, label in MODELS]
+    names = [f"{m}_{prompt}" for m, _ in MODELS]
+    fig, ax = plt.subplots(figsize=(10, 3.4))
     for y, name in enumerate(names):
         counts = {k: 0 for k, *_ in OUTCOMES}
         for r in runs[name]:
@@ -112,7 +113,6 @@ def outcome_figure(prompt: str, runs: dict):
             left += n
     ax.set_yticks(range(len(names)), labels, fontsize=10, color=INK)
     ax.invert_yaxis()
-    ax.axhline(len(NO_AI) - 0.5, color=AXIS, linewidth=1)
     ax.set_xlim(0, 200)
     ax.set_xlabel(f"conflict blocks of {REPO} (200)", color=MUTED)
     style(ax)
@@ -203,6 +203,54 @@ def cost_figure(reports: dict):
     ax.set_title("Cost of each run", loc="left", color=INK, fontsize=12)
     fig.tight_layout()
     fig.savefig(OUT / "4_cost.png", dpi=150)
+    plt.close(fig)
+
+
+LAMBDAS = ["2", "1.5", "1"]
+
+
+def lambda_figure(runs_dir: Path):
+    """Clear-wording runs: does the model answer more when a mistake costs less?"""
+    parts = [("right", "#008a17", "right (word merge + model)"), ("abstained", "#d4d4d4", "abstained"),
+             ("wrong", "#dc3c3d", "wrong (incl. the 12 of the word merge)"), ("unusable", "#6a4ce2", "unusable")]
+    fig, axes = plt.subplots(2, len(MODELS), figsize=(11, 5.4), sharex=True, sharey=True)
+    for r_i, p in enumerate(("v2", "v2plus")):
+        for c_i, (m, label) in enumerate(MODELS):
+            ax = axes[r_i][c_i]
+            for y, lam in enumerate(LAMBDAS):         # λ = 2 at the top
+                y = len(LAMBDAS) - 1 - y
+                path = runs_dir / f"{m}_{p}_clear_lam{lam}.rows.jsonl"
+                if not path.exists():
+                    continue
+                rows = [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
+                counts = {"right": sum(r["category"] in CORRECT for r in rows),
+                          "abstained": sum(r["category"] == "conflict_kept" for r in rows),
+                          "wrong": sum(r["category"] == "different" for r in rows),
+                          "unusable": sum(r["category"] == "invalid" for r in rows)}
+                left = 0
+                for key, colour, _ in parts:
+                    n = counts[key]
+                    ax.barh(y, n, left=left, color=colour, edgecolor="white", linewidth=1.2, height=0.7)
+                    if n >= 14:
+                        ax.text(left + n / 2, y, str(n), ha="center", va="center", fontsize=8,
+                                color="white" if key in ("right", "wrong", "unusable") else INK)
+                    left += n
+            ax.set_yticks(range(len(LAMBDAS)), [f"λ = {l}" for l in reversed(LAMBDAS)], color=INK, fontsize=9)
+            ax.set_xlim(0, 200)
+            style(ax)
+            if r_i == 0:
+                ax.set_title(label, color=INK, fontsize=11)
+            if c_i == 0:
+                ax.set_ylabel(f'prompt "{SHOWN[p]}"', color=INK, fontsize=10)
+    handles = [plt.Rectangle((0, 0), 1, 1, facecolor=c) for _, c, _ in parts]
+    fig.legend(handles, [l for *_, l in parts], ncol=4, frameon=False, fontsize=9,
+               loc="upper left", bbox_to_anchor=(0.01, 0.95), labelcolor=INK)
+    fig.suptitle("When the prompt says a mistake costs λ points: blocks right, abstained, wrong (of 200)",
+                 x=0.01, ha="left", color=INK, fontsize=12)
+    fig.supxlabel("word merge + model, clear wording of the cost; λ also used in the score", color=MUTED,
+                  fontsize=9)
+    fig.tight_layout(rect=(0, 0, 1, 0.9))
+    fig.savefig(OUT / "5_lambda.png", dpi=150)
     plt.close(fig)
 
 
@@ -339,6 +387,26 @@ def results(reports: dict, runs: dict) -> str:
     lines += [f"![outcomes, prompt {SHOWN[p]}](1_outcomes_{p}.png)" for p in PROMPTS]
     lines += ["", "![net score](2_net_score.png)", "", "![by kind](3_by_kind.png)", "",
               "![cost](4_cost.png)", ""]
+    grid = ROOT / "experiments" / "results.csv"
+    if grid.exists():
+        import csv
+        with open(grid, newline="", encoding="utf-8") as f:
+            res = [r for r in csv.DictReader(f)]
+        pct = lambda x: f"{float(x):.0%}" if x else ""
+        lines += ["## The cost of a mistake (λ): grid of experiments", "",
+                  "From `experiments/grid.csv` and `experiments/results.csv`. **Wording**: *original* = "
+                  "\"a wrong resolution costs twice as much as no resolution\"; *clear* = \"a right resolution "
+                  "earns 1 point, a wrong one loses λ points, and returning the snippet unchanged scores 0\". "
+                  "The prompt baseline never mentions the cost: only its score changes with λ. Net scores "
+                  "are comparable only for the same λ.", "",
+                  "| prompt | wording | λ | model | right | abstained | wrong | precision | net score | cost |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+        for r in res:
+            wording = "—" if r["prompt"] == "baseline" else ("clear" if r["prompt_lambda"] else "original")
+            lines.append(f"| {SHOWN[r['prompt']]} | {wording} | {r['score_lambda']} | {r['model']} | "
+                         f"{pct(r['right'])} | {pct(r['abstained'])} | {pct(r['wrong'])} | "
+                         f"{pct(r['precision'])} | {float(r['net_score']):+.2f} | ${float(r['cost_usd']):.2f} |")
+        lines += ["", "![lambda](5_lambda.png)", ""]
     return "\n".join(lines)
 
 
@@ -352,6 +420,7 @@ def main():
     net_score_figure(reports)
     by_kind_figure(runs)
     cost_figure(reports)
+    lambda_figure(RUNS)
 
     (OUT / "results.md").write_text(results(reports, runs), encoding="utf-8")
 
