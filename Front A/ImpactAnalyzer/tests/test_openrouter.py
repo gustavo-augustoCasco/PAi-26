@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from analisar_impacto import main
 
-CASO = Path(__file__).resolve().parents[1] / "casos" / "caso-2-historico"
+CASO = Path(__file__).resolve().parents[1] / "cases" / "caso-2-historico"
 ARGS = [
     "--antes", str(CASO / "antes"), "--depois", str(CASO / "depois"),
     "--diff", str(CASO / "alteracao.diff"), "--escopo", "requests",
@@ -33,6 +33,10 @@ class TesteOpenRouter(unittest.TestCase):
         ambiente = patch.dict(os.environ, {"OPENROUTER_API_KEY": "chave-de-teste"})
         ambiente.start()
         self.addCleanup(ambiente.stop)
+        # Os testes não leem o Front A/.env de quem os executa.
+        sem_env = patch("analisar_impacto.ENV_FILE", CASO / "nao-existe.env")
+        sem_env.start()
+        self.addCleanup(sem_env.stop)
         transporte = patch("impacto.openrouter.build_opener")
         self.requisitar = transporte.start().return_value.open
         self.addCleanup(transporte.stop)
@@ -150,6 +154,20 @@ class TesteOpenRouter(unittest.TestCase):
         avisos = " ".join(relatorio["ia"]["avisos"])
         self.assertIn("referência ausente ou fora dos trechos enviados", avisos)
         self.assertIn("estado ou explicação inválidos", avisos)
+
+
+class TesteArquivoEnv(unittest.TestCase):
+    def test_env_preenche_apenas_o_que_falta(self):
+        import tempfile
+        from analisar_impacto import carregar_env
+        with tempfile.TemporaryDirectory() as pasta:
+            arquivo = Path(pasta) / ".env"
+            arquivo.write_text("# comentário\nOPENROUTER_API_KEY=sk-do-arquivo\n"
+                               "OPENROUTER_MODEL=\"modelo/do-arquivo\"\n", encoding="utf-8")
+            with patch.dict(os.environ, {"OPENROUTER_API_KEY": "", "OPENROUTER_MODEL": "modelo/do-terminal"}):
+                carregar_env(arquivo)
+                self.assertEqual(os.environ["OPENROUTER_API_KEY"], "sk-do-arquivo")
+                self.assertEqual(os.environ["OPENROUTER_MODEL"], "modelo/do-terminal")
 
 
 if __name__ == "__main__":

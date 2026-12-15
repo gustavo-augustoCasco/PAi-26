@@ -1,0 +1,3 @@
+# The analyzer itself uses only the Python standard library (Python 3.12+): nothing to install to run it.
+# pytest is optional: the tests also run with  python -m unittest discover -s tests
+pytest

@@ -1,11 +1,13 @@
 # PAi 26 · Thales | Análise de impacto em Python
 
+> Versão original em português, de Bruno. O README principal, em inglês, está em [`../README.md`](../README.md).
+
 **Frente A · Protótipo L2**  
 O programa encontra funções que chamam uma função alterada. Para cada chamada, mostra o arquivo, a linha e se os argumentos ainda são aceitos. A decisão de editar o código fica com o desenvolvedor.
 
 ## Experimente em um minuto
 
-1. Extraia o ZIP. Abra o terminal na pasta que contém `analisar_impacto.py` e `avaliar.py`.
+1. Abra o terminal na pasta `Front A/ImpactAnalyzer`, que contém `analisar_impacto.py` e `avaliar.py`. Todos os comandos abaixo partem dessa pasta.
 2. Use Python 3.12 ou 3.13, versões testadas. Se o comando `python` não estiver disponível, use `py -3` no Windows ou `python3` no macOS e Linux.
 3. Execute a demonstração com os dois casos incluídos.
 
@@ -13,7 +15,7 @@ O programa encontra funções que chamam uma função alterada. Para cada chamad
 python avaliar.py
 ```
 
-O último resultado esperado é **2/2 casos de referência aprovados**. A demonstração roda localmente, sem instalar Requests, Git ou pacotes via pip. A opção `--salvar` atualiza as cópias dos resultados em `resultados/`. A referência permanece intacta.
+O último resultado esperado é **2/2 casos de referência aprovados**. A demonstração roda localmente, sem instalar Requests, Git ou pacotes via pip. A opção `--salvar` atualiza as cópias dos resultados em `results/`. A referência permanece intacta.
 
 ## Ativar a análise de comportamento com OpenRouter
 
@@ -28,10 +30,10 @@ python analisar_impacto.py --listar-modelos
 3. Copie o ID de um modelo de texto que o workspace autorize. Substitua `ID_DO_MODELO` e execute o teste no caso público do Requests.
 
 ```powershell
-python analisar_impacto.py --antes casos/caso-2-historico/antes --depois casos/caso-2-historico/depois --diff casos/caso-2-historico/alteracao.diff --escopo requests --ia --modelo "ID_DO_MODELO"
+python analisar_impacto.py --antes cases/caso-2-historico/antes --depois cases/caso-2-historico/depois --diff cases/caso-2-historico/alteracao.diff --escopo requests --ia --modelo "ID_DO_MODELO"
 ```
 
-Para guardar o modelo durante a sessão do PowerShell, defina `$env:OPENROUTER_MODEL = "ID_DO_MODELO"` e dispense a opção `--modelo`. O mesmo modo funciona com `--repo` e pode emitir a saída estruturada com `--json`. A execução sem `--ia`, inclusive `python avaliar.py`, continua local.
+Em vez do comando acima, também é possível colocar a chave e o modelo em `Front A/.env` (modelo em `Front A/.env.example`), como na frente B. Para guardar o modelo durante a sessão do PowerShell, defina `$env:OPENROUTER_MODEL = "ID_DO_MODELO"` e dispense a opção `--modelo`. O mesmo modo funciona com `--repo` e pode emitir a saída estruturada com `--json`. A execução sem `--ia`, inclusive `python avaliar.py`, continua local.
 
 Use a opção de IA apenas com código público ou código não classificado autorizado para esse serviço. O acesso à organização do OpenRouter não autoriza o envio de código confidencial. Mantenha a chave no ambiente do terminal e fora do repositório, do chat e dos relatórios.
 
@@ -71,13 +73,13 @@ Cada comando usa duas pastas de código e o diff unificado do Git que correspond
 **1 · Alteração simulada sobre o Requests 2.32.5**
 
 ```bash
-python analisar_impacto.py --antes casos/caso-1-simulado/antes --depois casos/caso-1-simulado/depois --diff casos/caso-1-simulado/alteracao.diff --escopo src/requests
+python analisar_impacto.py --antes cases/caso-1-simulado/antes --depois cases/caso-1-simulado/depois --diff cases/caso-1-simulado/alteracao.diff --escopo src/requests
 ```
 
 **2 · Alteração histórica do Requests**
 
 ```bash
-python analisar_impacto.py --antes casos/caso-2-historico/antes --depois casos/caso-2-historico/depois --diff casos/caso-2-historico/alteracao.diff --escopo requests
+python analisar_impacto.py --antes cases/caso-2-historico/antes --depois cases/caso-2-historico/depois --diff cases/caso-2-historico/alteracao.diff --escopo requests
 ```
 
 Para uma primeira demonstração com apenas um chamador, substitua o filtro do primeiro comando por `--escopo src/requests/utils.py src/requests/models.py`. Sem `--escopo`, os arquivos de testes também participam. A varredura das pastas exportadas ignora `.git`, `__pycache__`, `.venv` e `venv`.
@@ -120,17 +122,17 @@ else:
 | `impacto/ia.py` | Prepara o contexto e confere as respostas opcionais do modelo. |
 | `impacto/openrouter.py` | Consulta o catálogo e chama a API de inferência via HTTPS. |
 | `avaliar.py` | Executa a CLI e só então compara os resultados com a referência. |
-| `testes/` | Contém os testes de regressão do protótipo. |
+| `tests/` | Contém os testes de regressão do protótipo. |
 
 O resultado tem os campos `estado`, `origem`, `modo`, `escopo`, `resumo`, `alteracoes`, `avisos` e `grafo`. Os nós, as ligações e as chamadas sem destino confirmado ficam em `grafo.nos`, `grafo.ligacoes` e `grafo.nao_resolvidas`. As evidências em `trecho` são reconstruídas pela AST e podem ter formatação diferente da original.
 
 ## Conferir a entrega
 
 ```bash
-python -m unittest discover -s testes -v
+python -m unittest discover -s tests -v
 python avaliar.py --salvar
 ```
 
 O primeiro comando roda os testes do analisador. Três testes criam repositórios temporários e são ignorados se não houver Git. O segundo atualiza os relatórios dos dois casos e a comparação em JSON. Consulte [Resultados e limites do piloto](Resultados-L2.md).
 
-Os exemplos vêm de [psf/requests](https://github.com/psf/requests). A pasta `casos/` inclui os arquivos Python das duas versões de cada caso, os diffs originais, os avisos de licença e a referência de avaliação. A primeira alteração é uma simulação local. Os identificadores das revisões estão em `casos/LEIA-ME.txt`. Os arquivos do Requests são insumos de leitura, mantidos separados do código do protótipo.
+Os exemplos vêm de [psf/requests](https://github.com/psf/requests). A pasta `cases/` inclui os arquivos Python das duas versões de cada caso, os diffs originais, os avisos de licença e a referência de avaliação. A primeira alteração é uma simulação local. Os identificadores das revisões estão em [`docs/casos-LEIA-ME.txt`](casos-LEIA-ME.txt). Os arquivos do Requests são insumos de leitura, mantidos separados do código do protótipo.

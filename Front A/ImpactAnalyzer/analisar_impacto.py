@@ -2,11 +2,30 @@
 """Interface de terminal do protótipo de análise de impacto da frente A."""
 import argparse
 import json
+import os
 import sys
 from collections import Counter
+from pathlib import Path
 
 from impacto import ErroEntrada, analisar
 from impacto.openrouter import ErroOpenRouter, listar_modelos
+
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"   # Front A/.env
+
+
+def carregar_env(arquivo=ENV_FILE):
+    """Lê Front A/.env (CHAVE=valor por linha). Variáveis já definidas no terminal prevalecem."""
+    if not arquivo.is_file():
+        return
+    for linha in arquivo.read_text(encoding="utf-8-sig").splitlines():
+        linha = linha.strip()
+        if not linha or linha.startswith("#") or "=" not in linha:
+            continue
+        chave, valor = (parte.strip() for parte in linha.split("=", 1))
+        valor = valor.strip("\"'")
+        if chave and valor and not os.environ.get(chave):
+            os.environ[chave] = valor
+
 
 ROTULOS = {"incompativel": "INCOMPATÍVEL", "compativel": "COMPATÍVEL", "inconclusiva": "INCONCLUSIVA"}
 ROTULOS_IA = {
@@ -132,6 +151,8 @@ def argumentos(argv):
 
 def main(argv=None):
     a = argumentos(argv)
+    if a.listar_modelos or a.ia:
+        carregar_env()
     if a.listar_modelos:
         try:
             modelos = listar_modelos()

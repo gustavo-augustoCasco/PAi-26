@@ -59,4 +59,4 @@ O pacote histórico inclui dependências incorporadas. As duas versões têm tam
 
 Os relatórios saíram da interface de terminal em modo de pastas exportadas. Os mesmos pacotes foram copiados para repositórios Git temporários, com a versão anterior registrada como base e a posterior salva no disco. O modo Git produziu as mesmas alterações, ligações e classificações, sem mudar o estado observado pelo Git. Os 17 testes de regressão passaram no Python 3.12 e no 3.13, incluindo o caso em que o chamador já foi atualizado.
 
-Execute `python avaliar.py` na pasta do programa para repetir a demonstração. Os relatórios de terminal e a comparação estruturada estão em `resultados/`. Os identificadores dos commits e a evidência de referência estão em `casos/requests-jeu-evaluation.json`.
+Execute `python avaliar.py` na pasta do programa para repetir a demonstração. Os relatórios de terminal e a comparação estruturada estão em `results/`. Os identificadores dos commits e a evidência de referência estão em `cases/requests-jeu-evaluation.json`.

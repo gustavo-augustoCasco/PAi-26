@@ -7,8 +7,8 @@ import sys
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent
-CASOS = RAIZ / "casos"
-SAIDAS = RAIZ / "resultados"
+CASOS = RAIZ / "cases"
+SAIDAS = RAIZ / "results"
 CRITERIOS = {
     "funcao_e_definicao": "Função alterada, arquivo e linha da definição",
     "chamador_arquivo_e_linha": "Chamador, arquivo e linha da chamada",
@@ -69,7 +69,7 @@ def comparar(caso, relatorio):
 
 def main():
     parser = argparse.ArgumentParser(description="Executa os dois casos do Requests pela CLI e confere a referência.")
-    parser.add_argument("--salvar", action="store_true", help="Atualiza os relatórios em resultados/.")
+    parser.add_argument("--salvar", action="store_true", help="Atualiza os relatórios em results/.")
     args = parser.parse_args()
     dados = json.loads((CASOS / "requests-jeu-evaluation.json").read_text(encoding="utf-8"))
     resultados = []

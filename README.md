@@ -4,7 +4,8 @@ Code for the PAi-26 project, split into three work fronts. Each front has its ow
 
 ```
 PAi-26/
-├── Front A/      (reserved, empty for now)
+├── Front A/      Impact analysis: who is affected when a function changes — see Front A/README.md
+│   └── ImpactAnalyzer/ L2 prototype: call graph + signature check, optional OpenRouter review
 ├── Front B/      LLMs that resolve merge conflicts — see Front B/README.md
 │   ├── OpenRouter/     first iteration: one prompt to an OpenRouter model
 │   ├── MergeSolver/    the backbone (merge_resolver), using OpenRouter models
