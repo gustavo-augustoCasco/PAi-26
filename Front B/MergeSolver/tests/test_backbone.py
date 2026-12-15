@@ -262,6 +262,7 @@ def test_prompt_v2plus_answers_hold_the_resolution_only():
     assert cats("ABSTAIN") == "conflict_kept"
     assert cats(LEFT) == "different"
     assert full_answer("no block", EX, "v2plus") == "no block"
+    assert classify(full_answer("ABSTAIN", EX, "v2plus"), EX).category == "conflict_kept"   # bare word
     # The baselines answer the whole snippet: unaffected by v2plus.
     assert evaluate(BaselineResolver("abstain"), [EX], prompt="v2plus")[1][0]["category"] == "conflict_kept"
 

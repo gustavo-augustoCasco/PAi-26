@@ -100,12 +100,18 @@ def main():
     ap = argparse.ArgumentParser(description="Run what is missing in experiments/grid.csv, then score it all.")
     ap.add_argument("--jobs", type=int, default=6, help="runs at the same time (default 6)")
     ap.add_argument("--dry-run", action="store_true", help="only list the runs that would call the API")
+    ap.add_argument("--rescore", action="store_true",
+                    help="redo every finished run from its cache (no API call, free), e.g. after a "
+                         "change in the scoring")
     ap.add_argument("--match", help="only start runs whose name contains this text (e.g. clear)")
     args = ap.parse_args()
 
     grid = read_grid()
     todo = {}
     for row in grid:
+        if (args.rescore and answers(row).exists() and row["prompt"] != "baseline"
+                and row["run"] not in todo and (not args.match or args.match in row["run"])):
+            todo[row["run"]] = row          # every answer is in the cache: nothing is paid again
         if (not answers(row).exists() and row["run"] not in todo
                 and (not args.match or args.match in row["run"])):
             todo[row["run"]] = row

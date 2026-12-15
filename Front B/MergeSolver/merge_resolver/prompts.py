@@ -90,6 +90,8 @@ def full_answer(response: str, ex, name: str = "baseline") -> str:
     if name != "v2plus":
         return response
     block = code_block(response)
+    if block is None and response.strip().strip("`").strip() == ABSTAIN:
+        block = ABSTAIN                                   # the bare word, without a code block
     if block is None:
         return response                                   # no code block: invalid, as before
     if block.strip() == ABSTAIN:
