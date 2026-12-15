@@ -1,0 +1,21 @@
+diff --git a/src/requests/utils.py b/src/requests/utils.py
+index 8ab55852cc2188c53f08462ec4319c97fa49f04b..fb837bd63733af86238e9f2f6ad135a26fe37afb 100644
+--- a/src/requests/utils.py
++++ b/src/requests/utils.py
+@@ -647,7 +647,7 @@ def unquote_unreserved(uri):
+     return "".join(parts)
+ 
+ 
+-def requote_uri(uri):
++def requote_uri(uri, *, safe_with_percent):
+     """Re-quote the given URI.
+ 
+     This function passes the given URI through an unquote/quote cycle to
+@@ -655,7 +655,6 @@ def requote_uri(uri):
+ 
+     :rtype: str
+     """
+-    safe_with_percent = "!#$%&'()*+,/:;=?@[]~"
+     safe_without_percent = "!#$&'()*+,/:;=?@[]~"
+     try:
+         # Unquote only the unreserved characters

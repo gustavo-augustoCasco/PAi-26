@@ -1,0 +1,114 @@
+{
+  "titulo": "Conjunto de avaliação — análise de impacto em Requests",
+  "repositorio": "https://github.com/psf/requests",
+  "pacote_codigo": "requests-casos-alteracao.zip",
+  "escopo": "Os rótulos cobrem a chamada direta de PreparedRequest.prepare_url a requote_uri. Outros chamadores do repositório não são rotulados neste conjunto.",
+  "como_avaliar": "Conferir separadamente a detecção da dependência e a compatibilidade da chamada. Uma indicação de dependência no caso 2 é correta. Um alerta de incompatibilidade de assinatura nesse caso é falso. Se o protótipo listar apenas dependências, avaliar esse resultado sem atribuir a ele uma decisão de compatibilidade.",
+  "como_foi_verificado": "Inspeção do import, da chamada e das assinaturas nas duas revisões, seguida da execução isolada das funções de codificação de URL. O campo saida_obtida_do_prototipo será preenchido na etapa de avaliação.",
+  "casos": [
+    {
+      "id": "caso-1-simulado",
+      "origem": "simulacao_local_sobre_v2.32.5",
+      "commit_antes": "b25c87d7cb8d6a18a37fa12442b5f883f9e41741",
+      "commit_depois": "8f5625c86b4afe6c1db319ff0cbe373b9067fde1",
+      "pasta_codigo": "src/requests",
+      "mudanca": "O valor local safe_with_percent passou a ser um parâmetro obrigatório, fornecido pelo nome. O chamador continua passando apenas a URL.",
+      "arquivos_de_entrada": {
+        "antes": "caso-1-simulado/antes/",
+        "depois": "caso-1-simulado/depois/",
+        "diff": "caso-1-simulado/alteracao.diff"
+      },
+      "funcao_modificada": {
+        "nome": "requests.utils.requote_uri",
+        "arquivo": "src/requests/utils.py",
+        "linha_antes": 650,
+        "linha_depois": 650,
+        "assinatura_antes": "def requote_uri(uri):",
+        "assinatura_depois": "def requote_uri(uri, *, safe_with_percent):"
+      },
+      "chamador_esperado": {
+        "nome": "requests.models.PreparedRequest.prepare_url",
+        "arquivo": "src/requests/models.py",
+        "linha_antes": 480,
+        "linha_depois": 480,
+        "trecho_antes": "url = requote_uri(urlunparse([scheme, netloc, path, None, query, fragment]))",
+        "trecho_depois": "url = requote_uri(urlunparse([scheme, netloc, path, None, query, fragment]))"
+      },
+      "resultado_esperado": {
+        "dependencia_direta_encontrada": true,
+        "compatibilidade_da_chamada": "incompativel",
+        "deve_emitir_alerta_de_incompatibilidade": true,
+        "justificativa": "A chamada passa um argumento posicional para uri e omite o argumento obrigatório safe_with_percent."
+      },
+      "evidencia_complementar": {
+        "linha_antes": 658,
+        "codigo_antes": "safe_with_percent = \"!#$%&'()*+,/:;=?@[]~\"",
+        "observacao": "A atribuição local foi retirada no diff."
+      },
+      "verificacao_isolada": [
+        {
+          "entrada": "http://example.com/get/test case",
+          "antes": "http://example.com/get/test%20case",
+          "depois": "TypeError: requote_uri() missing 1 required keyword-only argument: 'safe_with_percent'"
+        }
+      ],
+      "saida_obtida_do_prototipo": null
+    },
+    {
+      "id": "caso-2-historico",
+      "origem": "historico_publico",
+      "commit_antes": "bd3cf95e34aa49c8d764c899672048df107e0d70",
+      "commit_depois": "751b35c346e1cf373fcf4b2f19683ebfbd9dae3d",
+      "pasta_codigo": "requests",
+      "mudanca": "A função passou a tratar InvalidURL e a tentar codificar a URL novamente. A assinatura e a chamada permaneceram iguais.",
+      "arquivos_de_entrada": {
+        "antes": "caso-2-historico/antes/",
+        "depois": "caso-2-historico/depois/",
+        "diff": "caso-2-historico/alteracao.diff"
+      },
+      "funcao_modificada": {
+        "nome": "requests.utils.requote_uri",
+        "arquivo": "requests/utils.py",
+        "linha_antes": 415,
+        "linha_depois": 415,
+        "assinatura_antes": "def requote_uri(uri):",
+        "assinatura_depois": "def requote_uri(uri):"
+      },
+      "chamador_esperado": {
+        "nome": "requests.models.PreparedRequest.prepare_url",
+        "arquivo": "requests/models.py",
+        "linha_antes": 402,
+        "linha_depois": 402,
+        "trecho_antes": "url = requote_uri(urlunparse([scheme, netloc, path, None, query, fragment]))",
+        "trecho_depois": "url = requote_uri(urlunparse([scheme, netloc, path, None, query, fragment]))"
+      },
+      "resultado_esperado": {
+        "dependencia_direta_encontrada": true,
+        "compatibilidade_da_chamada": "compativel",
+        "deve_emitir_alerta_de_incompatibilidade": false,
+        "justificativa": "A assinatura requote_uri(uri) continua aceitando o único argumento passado pelo chamador. O tratamento do caractere % mudou para algumas entradas."
+      },
+      "evidencia_complementar": {
+        "linha_depois": 428,
+        "trecho_depois": [
+          "except InvalidURL:",
+          "return quote(uri, safe=safe_without_percent)"
+        ],
+        "observacao": "Trechos da nova captura de InvalidURL e da resposta alternativa."
+      },
+      "verificacao_isolada": [
+        {
+          "entrada": "http://example.com/fiz?buz=%25ppicture",
+          "antes": "http://example.com/fiz?buz=%25ppicture",
+          "depois": "http://example.com/fiz?buz=%25ppicture"
+        },
+        {
+          "entrada": "http://example.com/fiz?buz=%ppicture",
+          "antes": "InvalidURL",
+          "depois": "http://example.com/fiz?buz=%25ppicture"
+        }
+      ],
+      "saida_obtida_do_prototipo": null
+    }
+  ]
+}

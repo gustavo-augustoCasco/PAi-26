@@ -1,0 +1,29 @@
+PASSO 2 — CASOS DE ALTERAÇÃO NO REQUESTS
+
+Repositório de origem
+https://github.com/psf/requests
+
+Cada caso contém três itens:
+- antes/ — código-fonte exportado do commit anterior.
+- depois/ — código-fonte exportado do commit posterior.
+- alteracao.diff — diferença completa gerada pelo Git entre essas versões.
+
+CASO 1 — CHAMADA INCOMPATÍVEL (SIMULADO)
+Antes: b25c87d7cb8d6a18a37fa12442b5f883f9e41741 (v2.32.5)
+Depois: 8f5625c86b4afe6c1db319ff0cbe373b9067fde1 (commit local criado para avaliação)
+
+A função requote_uri, em src/requests/utils.py, passa a exigir o argumento
+safe_with_percent. A chamada em PreparedRequest.prepare_url permanece na
+linha 480 de src/requests/models.py e continua passando apenas a URL.
+
+CASO 2 — CHAMADA COMPATÍVEL (HISTÓRICO REAL)
+Antes: bd3cf95e34aa49c8d764c899672048df107e0d70
+Depois: 751b35c346e1cf373fcf4b2f19683ebfbd9dae3d
+
+A assinatura requote_uri(uri) foi mantida. A função passa a tratar sinais de
+porcentagem mal codificados. A chamada em PreparedRequest.prepare_url permanece
+na linha 402 de requests/models.py. Nessa revisão antiga, o pacote ficava
+diretamente na pasta requests/.
+
+Os diffs foram aplicados às versões originais e reproduziram o conteúdo
+das versões posteriores. As pastas contêm os arquivos exportados pelo Git.
