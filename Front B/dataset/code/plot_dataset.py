@@ -129,11 +129,6 @@ def main():
     for bar, v in zip(bars, values[::-1]):
         ax.text(bar.get_width() + n * 0.005, bar.get_y() + bar.get_height() / 2,
                 f"{thousands(v)}  ({v / n:.0%})", va="center", fontsize=9.5, color=INK)
-    one_side = kinds["left"] + kinds["right"]
-    legend(ax, [blank, blank],
-           [f"one side kept: {one_side / n:.0%} (a simple strategy can get these)",
-            f"rewritten / combined: {kinds['other'] / n:.0%} (the hard cases)"],
-           loc="upper center", bbox_to_anchor=(0.4, -0.13), ncol=2)
     ax.set_xlim(0, max(values) * 1.35)
     ax.set_xlabel("blocks", color=MUTED, fontsize=10)
     ax.xaxis.set_major_formatter(FuncFormatter(thousands))
@@ -166,11 +161,7 @@ def main():
     years = Counter(int(b["merge_date"][:4]) for b in blocks if b["merge_date"])
     span = range(min(years), max(years) + 1)
     ax.bar([str(y) for y in span], [years[y] for y in span], color=BLUE, width=0.8)
-    last3 = sum(v for y, v in years.items() if y >= max(years) - 2)
-    legend(ax, [Patch(color=BLUE), blank, blank],
-           ["blocks merged that year",
-            f"{max(years) - 2}–{max(years)}: {last3 / n:.0%} of the blocks",
-            "newest merges are mined first"], loc="upper left")
+    legend(ax, [Patch(color=BLUE)], ["blocks merged that year"], loc="upper left")
     ax.set_ylabel("blocks", color=MUTED, fontsize=10)
     ax.yaxis.set_major_formatter(FuncFormatter(thousands))
     ax.tick_params(axis="x", rotation=90)
@@ -183,11 +174,9 @@ def main():
             edgecolor="white", linewidth=0.5)
     median = tokens[len(tokens) // 2]
     ax.axvline(median, color=INK, linewidth=1)
-    over = sum(t >= 2000 for t in tokens)
-    legend(ax, [Patch(color=BLUE), Line2D([], [], color=INK), blank, blank],
+    legend(ax, [Patch(color=BLUE), Line2D([], [], color=INK), blank],
            ["blocks (last bar: 2 000 tokens or more)", f"median: {median} tokens",
-            f"2 000 or more: {thousands(over)} blocks",
-            f"total: {thousands(sum(tokens))} tokens, before the answers"])
+            f"total: {thousands(sum(tokens))} tokens"])
     ax.set_xlabel("estimated prompt tokens", color=MUTED, fontsize=10)
     ax.set_ylabel("blocks", color=MUTED, fontsize=10)
     ax.yaxis.set_major_formatter(FuncFormatter(thousands))

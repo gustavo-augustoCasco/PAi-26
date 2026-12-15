@@ -17,6 +17,10 @@ Drawn by `code/plot_dataset.py`.
 | ![Resolution by kind of file](figures/3_kind_by_file_type.png) | ![Year of the merge](figures/4_merge_year.png) |
 | ![Prompt size](figures/5_prompt_size.png) | ![Where the merge happened](figures/6_default_branch.png) |
 
+![Estimated cost of one evaluation](figures/7_cost_estimate.png)
+
+The cost figure (`code/plot_cost.py`) uses OpenRouter's prices of the day it is run. It assumes the model sends back the snippet only: reasoning ("thinking") tokens are not counted and can multiply the cost of the answers several times. Start with `--sample` runs.
+
 ## Files
 
 | File | Content |
@@ -63,6 +67,7 @@ python build_usable.py --shards shards --out .. --cap 200
 | `mine_many.py` | Clones each repository (with pull-request branches), runs `extract_conflicts.py`, deletes the clone. Can be stopped and restarted: finished repositories are skipped |
 | `extract_conflicts.py` | Replays every two-parent merge with `git merge-tree` (diff3), cuts each conflict with up to 20 lines of context, finds the developer's resolution. `current` mode extracts the conflicts of a merge in progress |
 | `plot_dataset.py` | Draws the six figures in `figures/` from `index.csv` and `repos.csv` (needs `matplotlib`); `--repos` for a subset |
+| `plot_cost.py` | Draws `figures/7_cost_estimate.png`: cost of one full evaluation per model, with live OpenRouter prices (`--models`, `--sample`) |
 | `build_usable.py` | Keeps the usable blocks, applies the cap, writes the shards, `index.csv` and `repos.csv` |
 | `consolidate.py` | Former step, from when a model was to be trained (train/validation split, 30-block cap); kept for reference |
 | `candidates.txt` | Original candidate list. The 2026-12 run used the 294 repositories with an accepted licence from the first collection |
