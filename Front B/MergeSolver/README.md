@@ -56,6 +56,8 @@ and repositories in a spreadsheet or pandas. Output in `runs/` is never committe
 | `--cache <file>` | Keep every answer; a run stopped by an error resumes without paying twice |
 | `--requests-per-minute N` | Pace of API calls (default 20) |
 | `--max-new-tokens N` | Longest answer allowed (default 2048) |
+| `--prompt baseline\|v2` | What the model reads (`merge_resolver/prompts.py`). `baseline` (default): the original instruction in one message. `v2`: a system message that explains diff3, says a wrong answer costs twice an abstention and asks for a 1–3 sentence explanation before the code; the user message gives the file path and the snippet |
+| `--word-merge` | First merge word by word without AI (`merge_resolver/wordmerge.py`); only the blocks it cannot merge go to the model. Each row's `solved_by` says which step answered |
 | `--api-base <URL>` | Another OpenAI-compatible provider instead of OpenRouter (key in `LLM_API_KEY`) |
 
 **Only public data** (sources A, B, D) may be sent to OpenRouter, never the client's code.
@@ -100,6 +102,8 @@ abstention. **Precision** = correct / (correct + wrong). Change λ with `--lam`.
 | `merge_resolver/data.py` | Reads the dataset; one `Example` per usable conflict block |
 | `merge_resolver/api_model.py` | The OpenRouter model: settings from `.env`, retries, cache |
 | `merge_resolver/baselines.py` | Reference strategies without AI |
+| `merge_resolver/wordmerge.py` | Word-level three-way merge without AI, tried before the model |
+| `merge_resolver/prompts.py` | The prompts (`baseline`, `v2`) |
 | `merge_resolver/scoring.py` | The 3 automatic checks, the 6 categories, the metrics |
 | `merge_resolver/evaluate.py` | Command line: run a model on the blocks, classify, report |
 | `tests/test_backbone.py` | Tests (`python -m pytest tests -q`) |
@@ -120,5 +124,5 @@ returning, for each prompt, a list of answers with a `.text` (see `APIResolver`)
 
 ## Not included yet
 
-Word-level pre-merge without AI, search for similar past conflicts, a command to resolve the
+Search for similar past conflicts, a command to resolve the
 conflicts of a real repository.

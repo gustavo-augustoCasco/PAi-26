@@ -40,8 +40,9 @@ def load_env_file() -> None:
 
 
 class Answer:
-    def __init__(self, text: str):
+    def __init__(self, text: str, usage: dict | None = None):
         self.text, self.token_ids = text, []
+        self.usage = usage or {}     # prompt/answer tokens and cost in $, when the API gives them
 
 
 class APIResolver:
@@ -64,7 +65,7 @@ class APIResolver:
             for line in self.cache_path.read_text(encoding="utf-8").splitlines():
                 if line.strip():
                     rec = json.loads(line)
-                    self._cache[rec["key"]] = rec["text"]
+                    self._cache[rec["key"]] = (rec["text"], rec.get("usage") or {})
 
     @classmethod
     def from_env(cls, model: str | None = None, base_url: str | None = None, **options) -> "APIResolver":
@@ -93,13 +94,24 @@ class APIResolver:
         raw = json.dumps([self.model, prompt, max_new_tokens, temperature, sample])
         return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
-    def _call(self, prompt: str, max_new_tokens: int, temperature: float) -> str:
-        body = json.dumps({
+    @staticmethod
+    def messages(prompt) -> list[dict]:
+        """A string is one user message; a (system, user) pair adds a system message."""
+        if isinstance(prompt, (tuple, list)):
+            system, user = prompt
+            return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        return [{"role": "user", "content": prompt}]
+
+    def _call(self, prompt, max_new_tokens: int, temperature: float) -> tuple[str, dict]:
+        payload = {
             "model": self.model,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": self.messages(prompt),
             "max_tokens": max_new_tokens,
             "temperature": temperature,
-        }).encode("utf-8")
+        }
+        if self.is_openrouter:
+            payload["usage"] = {"include": True}     # the answer then reports its cost in $
+        body = json.dumps(payload).encode("utf-8")
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -137,7 +149,9 @@ class APIResolver:
                     raise RuntimeError(f"{self.provider} error {code}: {json.dumps(data)[:300]}")
                 time.sleep(min(60.0, 2.0 ** attempt))
                 continue
-            return data["choices"][0]["message"].get("content") or ""
+            usage = data.get("usage") or {}
+            usage = {k: usage[k] for k in ("prompt_tokens", "completion_tokens", "cost") if k in usage}
+            return data["choices"][0]["message"].get("content") or "", usage
         raise RuntimeError("unreachable")
 
     def generate(self, prompts, num_samples=1, max_new_tokens=2048, temperature=0.0):
@@ -150,9 +164,10 @@ class APIResolver:
                     self._cache[key] = self._call(prompt, max_new_tokens, temperature)
                     if self.cache_path:
                         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+                        text, usage = self._cache[key]
                         with open(self.cache_path, "a", encoding="utf-8") as f:
-                            f.write(json.dumps({"key": key, "model": self.model,
-                                                "text": self._cache[key]}, ensure_ascii=False) + "\n")
-                answers.append(Answer(self._cache[key]))
+                            f.write(json.dumps({"key": key, "model": self.model, "text": text,
+                                                "usage": usage}, ensure_ascii=False) + "\n")
+                answers.append(Answer(*self._cache[key]))
             results.append(answers)
         return results

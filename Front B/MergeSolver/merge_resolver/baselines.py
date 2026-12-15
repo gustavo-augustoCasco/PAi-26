@@ -29,7 +29,9 @@ class BaselineResolver:
             raise ValueError(f"unknown strategy {strategy!r}: choose among {', '.join(STRATEGIES)}")
         self.strategy = strategy
 
-    def resolve(self, prompt: str) -> str:
+    def resolve(self, prompt) -> str:
+        if isinstance(prompt, (tuple, list)):   # (system, user): the snippet is in the user message
+            prompt = prompt[1]
         snippet = code_block(prompt)            # the conflict, as the model receives it
         if self.strategy == "abstain":
             return snippet

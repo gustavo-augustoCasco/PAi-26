@@ -1,4 +1,4 @@
-"""Tests of data, scoring, evaluation and the OpenRouter model settings.
+"""Tests of data, scoring, evaluation, word-level merge, prompts and the OpenRouter model settings.
 
     python -m pytest tests -q
 """
@@ -12,7 +12,9 @@ from merge_resolver.api_model import APIResolver
 from merge_resolver.baselines import BaselineResolver
 from merge_resolver.data import ConflictDataset, Example
 from merge_resolver.evaluate import evaluate
+from merge_resolver.prompts import build_prompt
 from merge_resolver.scoring import classify, summarize
+from merge_resolver.wordmerge import word_merge
 
 BEFORE = '''from decimal import Decimal
 
@@ -205,3 +207,42 @@ def test_openrouter_settings_come_from_env(monkeypatch):
     monkeypatch.delenv("OPENROUTER_MODEL")
     with pytest.raises(SystemExit, match="No model chosen"):
         APIResolver.from_env()
+
+
+# --------------------------------------------------------------------------
+# Word-level merge and prompts
+# --------------------------------------------------------------------------
+
+
+def test_word_merge_applies_changes_to_different_words():
+    base = ["x = compute(a, b, tol=1e-6)"]
+    left = ["x = compute(a, c, tol=1e-6)"]     # left changed b -> c
+    right = ["x = compute(a, b, tol=1e-9)"]    # right changed the tolerance
+    assert word_merge(base, left, right) == ["x = compute(a, c, tol=1e-9)"]
+
+
+def test_word_merge_gives_up_when_both_sides_change_the_same_words():
+    assert word_merge(["remise = 0"], ["remise = 1"], ["remise = 2"]) is None
+    # A number is one token: no made-up 2e-3 out of 1e-3 and 2e-4.
+    assert word_merge(["f(c, 0.0, 1e-4)"], ["f(c, 0.0, 1e-3)"], ["f(c, 0.0, 2e-4)"]) is None
+    assert word_merge(BASE.split("\n"), LEFT.split("\n"), RIGHT.split("\n")) is None
+
+
+def test_word_merge_in_evaluate_skips_the_model():
+    rec = dict(RECORD, left="    remise = Decimal('1')", base="    remise = Decimal('0')",
+               right="    remise = Decimal('0')  # TODO", resolution="    remise = Decimal('1')  # TODO")
+    ex = Example.from_record(rec)
+    report, rows = evaluate(BaselineResolver("abstain"), [ex, EX], use_word_merge=True)
+    assert [r["solved_by"] for r in rows] == ["word_merge", "model"]
+    assert [r["category"] for r in rows] == ["text_identical", "conflict_kept"]
+
+
+def test_prompt_v2_is_a_system_and_user_pair_with_the_file_path():
+    ex = Example.from_record(dict(RECORD, file="pkg/factures.py"))
+    system, user = build_prompt(ex, "v2")
+    assert "diff3" in system and user.startswith("File: pkg/factures.py\n")
+    assert [m["role"] for m in APIResolver.messages((system, user))] == ["system", "user"]
+    assert build_prompt(ex, "baseline") == ex.prompt
+    # The baselines read the snippet from the user message: same answer with both prompts.
+    left = BaselineResolver("left")
+    assert left.resolve((system, user)) == left.resolve(ex.prompt) == ex.with_side("left")
