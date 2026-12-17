@@ -83,10 +83,22 @@ repeated spaces or blank lines.
 | `words` | the sides changed different words | both changes, merged word by word | yes |
 | `lines` | the sides changed different lines | both changes, merged line by line | no |
 
-Measured on 17/12/2026 on the 41 358 blocks: `same` is right 96.4 % of the time (526 blocks),
-`one_side` 86.1 % (1 523 blocks); `lines` only 61.9 % (6 151 blocks), below the 2 in 3 a rule needs
-to help when λ = 2. On OpenMDAO, `words` resolved 42 of 200 blocks
-([demo/openmdao/word_merge_cases.md](demo/openmdao/word_merge_cases.md) reviews each one it got "wrong").
+Measured on 17/12/2026 on the 41 358 blocks of the dataset, alone (no model, abstaining on the rest):
+
+| Rules | Blocks resolved | Right when applied | Correct | Net score (λ = 2) |
+| --- | ---: | ---: | ---: | ---: |
+| `same` | 526 | 96.4 % | | |
+| `one_side` | 1 523 | 86.1 % | | |
+| `words` (after the two above) | 10 664 | 64.8 % | | |
+| `lines` (after the two above) | 6 151 | 61.9 % | | |
+| `same` + `one_side` | 2 049 | | 4.4 % | +0.033 |
+| + `words` (default) | 12 713 | | 21.1 % | +0.018 |
+| + `lines` | 8 200 | | 13.6 % | +0.012 |
+
+`words` is just under the 2 in 3 a rule needs to raise the net score at λ = 2, but in a run the
+blocks it skips go to a model, which is not more reliable on them (OpenMDAO, 15/12/2026: 42 of
+200 blocks; [demo/openmdao/word_merge_cases.md](demo/openmdao/word_merge_cases.md) reviews each
+one it got "wrong"). Versions over 3 000 words (generated files) skip it: diffing them is too slow.
 `SansIA(rules=...)` picks the rules.
 
 ## Prompts

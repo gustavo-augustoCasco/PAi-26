@@ -60,13 +60,18 @@ def merge_lines(base: list[str], left: list[str], right: list[str]) -> list[str]
 _TOKEN = re.compile(r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\w*|\w+|\s+|[^\w\s]")
 
 
+MAX_WORDS = 3000   # longer versions (generated files...) are left to the model: diffing them is too slow
+
+
 def merge_words(base: list[str], left: list[str], right: list[str]) -> list[str] | None:
-    """Three-way merge, word by word. None when both sides touch the same or adjacent words."""
-    tb = _TOKEN.findall("\n".join(base))
-    changes = sorted(
-        [(a, b, new, "left") for a, b, new in _edits(tb, _TOKEN.findall("\n".join(left)))]
-        + [(a, b, new, "right") for a, b, new in _edits(tb, _TOKEN.findall("\n".join(right)))],
-        key=lambda c: (c[0], c[1]))
+    """Three-way merge, word by word. None when both sides touch the same or adjacent words,
+    or when a version is longer than MAX_WORDS tokens."""
+    tb, tl, tr = (_TOKEN.findall("\n".join(v)) for v in (base, left, right))
+    if max(len(tb), len(tl), len(tr)) > MAX_WORDS:
+        return None
+    changes = sorted([(a, b, new, "left") for a, b, new in _edits(tb, tl)]
+                     + [(a, b, new, "right") for a, b, new in _edits(tb, tr)],
+                     key=lambda c: (c[0], c[1]))
     out, pos, last = [], 0, None
     for start, end, new, side in changes:
         if last is not None and start <= last[1]:              # touches the previous change
