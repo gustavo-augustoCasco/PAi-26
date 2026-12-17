@@ -131,6 +131,8 @@ def test_word_and_line_merges():
     assert merge_words(["t = 1e-4"], ["t = 1e-3"], ["t = 2e-4"]) is None    # a number is one word
     assert merge_words(["f(a, b)"], ["f(x, b)"], ["f(y, b)"]) is None       # same word changed twice
     assert merge_lines(["a"], ["a", "x"], ["a", "y"]) is None               # two insertions, same place
+    huge = ["x = 1 " * 1000]                                                # generated file: too long
+    assert merge_words(huge, ["y = 2"] + huge, huge + ["z = 3"]) is None
 
 
 # ------------------------------------------------------------------ prompts
