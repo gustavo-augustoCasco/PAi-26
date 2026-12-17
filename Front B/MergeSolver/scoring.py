@@ -93,7 +93,7 @@ def syntax_check_applies(ex) -> bool:
     """The syntax check only makes sense when the fragment can be parsed on its
     own (a fragment cut in the middle of a block cannot). With a reference:
     when the reference parses. Without one: when the left or right version does."""
-    return _syntax_check_applies(ex.with_side("left"), ex.with_side("right"), ex.reference)
+    return _syntax_check_applies(ex.resolved(ex.left), ex.resolved(ex.right), ex.reference)
 
 
 # --------------------------------------------------------------------------

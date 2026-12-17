@@ -29,7 +29,7 @@ The cost figure (`code/plot_cost.py`) uses OpenRouter's prices of the day it is 
   abstention (conflict returned unchanged) is exactly this length.
 - **Cost per model** = prompt tokens × input price + answer tokens × output price.
 
-It assumes the model sends back the snippet only: reasoning ("thinking") tokens are not counted and can multiply the cost of the answers several times. Start with `--sample` runs.
+It assumes the model sends back the snippet only: reasoning ("thinking") tokens are not counted and can multiply the cost of the answers several times. Start with a small `SAMPLE` in MergeSolver's `grid.py`.
 
 ## Files
 
@@ -41,7 +41,7 @@ It assumes the model sends back the snippet only: reasoning ("thinking") tokens 
 | `code/` | The code that built this folder (see below) |
 
 `index.csv` and `repos.csv` are for per-repository work: pick blocks, count them, or join them to
-evaluation results (`merge_resolver.evaluate` writes a results CSV with the same `id` and `repo`).
+evaluation results (MergeSolver's `solver.py` writes a `results.csv` with the same `id` and `repo`).
 
 Why plain JSONL: Git compresses every file itself, so gzip saves nothing in the repository; plain
 text keeps diffs readable and GitHub can show it. Shards stay well under GitHub's 50 MB warning and
@@ -114,7 +114,7 @@ assert len(blocks) == 41358
 repos = {r["repo"]: int(r["blocks"]) for r in csv.DictReader(open("repos.csv", encoding="utf-8"))}
 ```
 
-Or through MergeSolver: `ConflictDataset("blocks_*.jsonl", repos={"scipy/scipy"})`.
+Or through MergeSolver: `load_blocks(repos=["scipy/scipy"])` in `data.py`.
 
 ## Licences
 
@@ -127,7 +127,7 @@ that licence and belongs to its authors.
 
 - **About 80 % of blocks come from merges outside the default branch**, mostly pull-request
   branches where the author merged the main branch in. Their resolution is less certain: the pull
-  request may have been abandoned or reworked. Use `--default-branch-only` for the most reliable set.
+  request may have been abandoned or reworked. `index.csv` has `on_default_branch` to pick the most reliable set.
 - **Near-duplicates**: the same conflict can appear in several merges of one repository with a
   different context.
 - **Bias towards recent merges**: history was walked from newest to oldest, and the cap keeps the newest.

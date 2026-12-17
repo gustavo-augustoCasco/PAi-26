@@ -32,11 +32,14 @@ import matplotlib
 HERE = Path(__file__).resolve().parent
 DATASET = HERE.parent
 MODELS = [
-    "anthropic/claude-opus-5.5", "anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-5.5",
+    "anthropic/claude-fable-5.2", "anthropic/claude-opus-5.5", "anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-5.5",
     "openai/gpt-6.3-astra", "openai/gpt-6.2-sol",
     "google/gemini-4-carbon", "google/gemini-3.8-flash",
     "qwen/qwen4-max", "qwen/qwen4-35b-a3b",
     "deepseek/deepseek-v4.1-flash-1214", "z-ai/glm-5.4", "mistralai/mistral-large-4-0",
+    # coding-specialized models
+    "openai/gpt-5.3-codex", "moonshotai/kimi-k2.7-code", "qwen/qwen3-coder-next",
+    "mistralai/codestral-2508",
 ]
 INSTRUCTION = (  # same as extract_conflicts.py; its tokens are not repeated in the answer
     "You are a merge conflict resolution expert. Below is a code snippet with "
@@ -72,7 +75,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--dataset", default=str(DATASET))
     ap.add_argument("--out", default=str(DATASET / "figures" / "7_cost_estimate.png"))
-    ap.add_argument("--models", help="comma-separated OpenRouter model IDs (default: a dozen models)")
+    ap.add_argument("--models", help="comma-separated OpenRouter model IDs (default: the 17 models in MODELS)")
     ap.add_argument("--sample", type=int, help="cost of this many blocks instead of the whole dataset")
     ap.add_argument("--show", action="store_true")
     args = ap.parse_args()

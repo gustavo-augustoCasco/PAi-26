@@ -1,0 +1,6 @@
+# Front C uses the Python standard library (Python 3.12+) and Git. It runs the code of
+# Front A (standard library only) and Front B, which needs these two:
+python-dotenv
+pyyaml
+# Optional: the tests also run with  python -m unittest discover -s tests
+pytest

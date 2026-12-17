@@ -1,2 +1,4 @@
 python-dotenv
+pyyaml
 pytest
+ipykernel   # only for demo.ipynb

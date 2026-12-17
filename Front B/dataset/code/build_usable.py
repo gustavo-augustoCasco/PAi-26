@@ -36,7 +36,7 @@ RE_MARKER = re.compile(r"^(<{7}|>{7})( |$)")
 
 # Fields kept in the dataset. The code fields are stored as lists of lines: a
 # joined string cannot tell "no line" from "one empty line". snippet and prompt
-# are left out; merge_resolver/data.py rebuilds them from these lists.
+# are left out; MergeSolver/data.py rebuilds the snippet from these lists; prompts are in MergeSolver/prompt.yaml.
 FIELDS =["id", "repo", "repo_url", "license", "file", "file_type", "merge_sha", "merge_url",
           "on_default_branch", "merge_date", "parent_left", "parent_right", "merge_bases",
           "block_index", "start_line", "context_before", "left", "base", "right", "context_after",

@@ -1,122 +1,136 @@
-# MergeSolver: resolving merge conflicts with OpenRouter models
+# MergeSolver: resolving merge conflicts, with and without AI
 
 PAi 26 THALES · Frente B
 
-`merge_resolver` asks a model hosted on [OpenRouter](https://openrouter.ai) to resolve Python merge
-conflicts, then checks each answer automatically against the resolution the developer actually
-committed (sections 8 and 9 of the project specification). The conflicts come from
-[`Front B/dataset`](../dataset/README.md): 41 358 blocks from 293 repositories, all usable.
+A conflict block goes first through rules that need no AI (**Sans IA**); what they cannot resolve is
+sent to a model hosted on [OpenRouter](https://openrouter.ai). Every answer is then checked against
+the resolution the developer actually committed. The conflicts come from
+[`Front B/dataset`](../dataset/README.md): 41 358 blocks from 293 repositories.
 
-No model is trained: the project uses hosted models as they are. (The first version of this code,
-on Drive, also had PyTorch training; it was removed on 14/12/2026.)
+## Files
 
-## Quick start
+| File | Role |
+| --- | --- |
+| `arch.py` | The architecture: `SansIA` (rules), `Model` (OpenRouter), `Solver` (both together) |
+| `prompt.yaml` | Every prompt, by name. `baseline` is the default |
+| `grid.py` | The run: which models, prompts, lambdas and blocks. **This is the file you edit** |
+| `solver.py` | Runs the grid, scores, writes the results |
+| `data.py` | Reads the blocks of the dataset |
+| `scoring.py` | The automatic checks, the categories, the metrics |
+| `demo.ipynb` | The same pipeline step by step, on two conflicts of one repository |
+| `demo/`, `experiments/` | The OpenMDAO experiments of 15/12/2026 (3 models × prompts × λ): results and reports |
+| `tests/` | `python -m pytest tests -q` |
 
-All commands are run from this folder (`cd "Front B\MergeSolver"`).
+## A run
 
-1. **Settings**: the key and model live in `Front B\.env`, shared with the OpenRouter script. If it
-   doesn't exist yet, set it up as described in [Front B/README.md](../README.md).
-   `OPENROUTER_MODEL` picks the model; errors are explained there too.
-2. **Install**:
+From this folder (`cd "Front B\MergeSolver"`):
+
+1. **Install** (once):
 
    ```powershell
    python -m pip install -r requirements.txt
    ```
 
-3. **Try it on the 3 demo conflicts** in `examples/demo_conflicts.jsonl` (well under a cent):
+2. **Key** (once per computer): create `Front B\.env` and paste your OpenRouter key in it.
 
    ```powershell
-   python -m merge_resolver.evaluate --model api --data examples/demo_conflicts.jsonl --cache runs/api_cache.jsonl --out runs/demo.json
+   Copy-Item "..\.env.example" "..\.env"
+   notepad "..\.env"
    ```
 
-4. **Evaluate on the dataset**. Start with a random sample: the full 41 358 blocks is about
-   48 million prompt tokens (an estimate), plus the answers, so check the model's price first.
+   Details and error messages: [Front B/README.md](../README.md).
+
+3. **Grid**: edit the lists at the top of `grid.py`.
+
+   | Setting | Meaning |
+   | --- | --- |
+   | `MODELS` | OpenRouter model IDs (examples are commented out). `None`: no model, Sans IA alone |
+   | `PROMPTS` | Names from `prompt.yaml` |
+   | `LAMBDAS` | λ, the cost of a wrong answer |
+   | `SANS_IA` | `True`: rules first, model on the rest. `False`: model alone. `[True, False]` compares both |
+   | `REPOS` | `"all"`, or names from `dataset/repos.csv` |
+   | `BLOCKS` | `"all"`, or block ids from `dataset/index.csv` |
+   | `SAMPLE`, `SEED` | A fixed random subset of the selection |
+
+   There is one run per combination of `MODELS` × `PROMPTS` × `LAMBDAS` × `SANS_IA`. As committed,
+   the grid is a small test: one model, the 30 blocks of `httpie/cli` (26 API calls).
+
+4. **Run**:
 
    ```powershell
-   python -m merge_resolver.evaluate --model api --sample 200 --cache runs/api_cache.jsonl --out runs/llm.json
+   python solver.py
    ```
 
-It prints a one-line summary. `runs/llm.json` has the metrics (overall, for trivial and
-non-trivial conflicts, per source, per repository in `by_repo`); `runs/llm.rows.jsonl` has, for each
-conflict, the model's answer (`response`) and how it was judged (`category`); `runs/llm.results.csv`
-has one row per block (`model`, `id`, `repo`, `resolution_kind`, `category`), to compare models
-and repositories in a spreadsheet or pandas. Output in `runs/` is never committed.
+It prints one line per run and writes `runs/<NAME>/` (never committed): `summary.csv` (metrics per
+run), `results.csv` (one line per run and block: `solved_by`, `category`) and `answers.jsonl` (the
+same with the full answers). API answers are kept in `runs/cache.jsonl`: a run stopped by an error
+resumes without paying twice, and two runs that send the same prompt to the same model pay once.
 
-### Options
+The full dataset is about 48 million prompt tokens (an estimate), plus the answers: check the
+model's price and start with `SAMPLE`.
 
-| Option | What it does |
+**Only public data** may be sent to OpenRouter (the dataset is), never the client's code.
+
+## Sans IA
+
+Four rules, tried in this order; `same` and `one_side` compare the versions without indentation,
+repeated spaces or blank lines.
+
+| Rule | When | Answer | On by default |
+| --- | --- | --- | :---: |
+| `same` | both sides made the same change | that change | yes |
+| `one_side` | one side left the base as it was | the other side | yes |
+| `words` | the sides changed different words | both changes, merged word by word | yes |
+| `lines` | the sides changed different lines | both changes, merged line by line | no |
+
+Measured on 17/12/2026 on the 41 358 blocks: `same` is right 96.4 % of the time (526 blocks),
+`one_side` 86.1 % (1 523 blocks); `lines` only 61.9 % (6 151 blocks), below the 2 in 3 a rule needs
+to help when λ = 2. On OpenMDAO, `words` resolved 42 of 200 blocks
+([demo/openmdao/word_merge_cases.md](demo/openmdao/word_merge_cases.md) reviews each one it got "wrong").
+`SansIA(rules=...)` picks the rules.
+
+## Prompts
+
+`prompt.yaml` holds every prompt. A prompt is one text (a user message) or a `system` + `user`
+pair; `answer: lines` means the model returns only the lines that replace the conflict (or
+`ABSTAIN`), and `arch.py` puts the context back before scoring. Placeholders: `{snippet}`,
+`{file}`, `{lam}`, `{points}`. To try a new prompt, add it there and put its name in `PROMPTS`.
+
+| Name | What it is |
 | --- | --- |
-| `--model api` | OpenRouter, model from `OPENROUTER_MODEL` in `Front B\.env` (default) |
-| `--model api:<model ID>` | Another OpenRouter model for this run, e.g. `api:anthropic/claude-haiku-5.5` |
-| `--model baseline:<strategy>` | No AI: `left`, `right`, `both`, `base` or `abstain`. Free; the numbers a model has to beat |
-| `--sample N` / `--seed S` | A fixed random subset of N blocks (same S, same blocks) |
-| `--default-branch-only` | Only merges on the default branch, whose resolutions are the most reliable |
-| `--repos a/b,c/d` | Only these repositories (names as in `Front B/dataset/repos.csv`) |
-| `--data <files>` | Other JSONL files (glob allowed); default: every shard of `Front B/dataset` |
-| `--cache <file>` | Keep every answer; a run stopped by an error resumes without paying twice |
-| `--requests-per-minute N` | Pace of API calls (default 20) |
-| `--max-new-tokens N` | Longest answer allowed (default 2048) |
-| `--api-base <URL>` | Another OpenAI-compatible provider instead of OpenRouter (key in `LLM_API_KEY`) |
-
-**Only public data** (sources A, B, D) may be sent to OpenRouter, never the client's code.
-
-### Reference results without AI
-
-Measured on 15/12/2026 on the 41 358 blocks of the dataset.
-
-| Strategy | Correct | Net score |
-| --- | ---: | ---: |
-| keep left | 32.8 % | −1.02 |
-| keep right | 29.3 % | −1.12 |
-| both sides | 11.0 % | −1.67 |
-| abstain | 0 % | 0.00 |
-
-A useful model has to beat keeping the left side (33 % correct) while making fewer mistakes:
-abstaining on every block already scores 0, better than any of these strategies.
+| `baseline` | The prompt the dataset was built with (default) |
+| `cost_aware` | Baseline + the score rule (+1, −λ, 0), so the model can decide when to abstain |
+| `short` | The shortest instruction that still gives a readable answer |
+| `v2` | System message explaining diff3 and when to abstain ("a mistake costs twice as much"); the model explains, then gives the snippet |
+| `v2plus` | As v2, but the model returns only the replacement lines, or `ABSTAIN`: about 10× shorter answers. Best precision on OpenMDAO |
+| `v2_lam`, `v2plus_lam` | As v2 / v2plus, with the cost of a mistake in numbers (λ) |
 
 ## How answers are judged
 
-The model receives the conflict with its context and must return the whole snippet in one code
-block, either resolved or unchanged (abstaining). Three automatic checks, then a comparison with the
-developer's resolution:
+The answer must be the whole snippet in one code block, either resolved or unchanged (abstaining).
 
 | Category | Meaning |
 | --- | --- |
 | `text_identical` | Exactly what the developer committed |
 | `normalized_identical` | Same code, differs only in comments or spacing |
 | `ast_identical` | Same Python syntax tree (e.g. extra parentheses) |
-| `conflict_kept` | The model abstained and returned the conflict unchanged |
+| `conflict_kept` | Abstention: the conflict returned unchanged |
 | `different` | Valid answer, but not the developer's resolution |
 | `invalid` | No single code block, context changed, invalid Python or markers left |
 
 The first three count as **correct**, the last two as **wrong**.
-**Net score** = (correct − λ × wrong) / total, with λ = 2, so a wrong answer costs more than an
-abstention. **Precision** = correct / (correct + wrong). Change λ with `--lam`.
-
-## Layout
-
-| File | Role |
-| --- | --- |
-| `merge_resolver/data.py` | Reads the dataset; one `Example` per usable conflict block |
-| `merge_resolver/api_model.py` | The OpenRouter model: settings from `.env`, retries, cache |
-| `merge_resolver/baselines.py` | Reference strategies without AI |
-| `merge_resolver/scoring.py` | The 3 automatic checks, the 6 categories, the metrics |
-| `merge_resolver/evaluate.py` | Command line: run a model on the blocks, classify, report |
-| `tests/test_backbone.py` | Tests (`python -m pytest tests -q`) |
-| `examples/demo_conflicts.jsonl` | 3 small made-up conflicts to try the pipeline |
-
-Any other model only needs a `generate(prompts, num_samples, max_new_tokens, temperature)` method
-returning, for each prompt, a list of answers with a `.text` (see `APIResolver`).
+**Net score** = (correct − λ × wrong) / total. **Precision** = correct / (correct + wrong).
 
 ## Choices
 
-- **λ = 2**, decided on 22/11/2026.
+- **λ = 2** by default, decided on 22/11/2026.
+- **Temperature 0**: one deterministic answer per conflict.
 - **Syntax check with `ast.parse`, not `compile()`**: `compile()` refuses a bare `return` in a fragment
   cut out of a function. The check applies only when the reference parses on its own.
 - **Code block**: the answer is read from the first to the last fence line, so code containing ```
-  is handled. An answer with several blocks fails the context check. A `<think>` section before the
-  answer is ignored.
-- **Temperature 0**: one deterministic answer per conflict.
+  is handled. A `<think>` section before the answer is ignored.
+- **The key** is read from `Front B\.env` only when a model is first called, is sent to
+  `openrouter.ai` over https only (redirects are refused), and is never printed or written anywhere.
 
 ## Not included yet
 
