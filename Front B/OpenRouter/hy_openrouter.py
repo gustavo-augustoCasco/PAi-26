@@ -20,8 +20,8 @@ if not API_KEY:
 if not API_KEY.startswith("sk-or-"):
     sys.exit("OPENROUTER_API_KEY looks incomplete: it should start with 'sk-or-v1-'. Copy the whole key into Front B/.env.")
 
-# Which model to use: set OPENROUTER_MODEL in .env (copy the ID from openrouter.ai/models).
-MODEL = os.getenv("OPENROUTER_MODEL") or "anthropic/claude-haiku-5.5"
+# Which model to use: copy the ID from openrouter.ai/models.
+MODEL = "anthropic/claude-haiku-5.5"
 
 response = requests.post(
     "https://openrouter.ai/api/v1/responses",

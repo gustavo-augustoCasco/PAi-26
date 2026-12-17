@@ -8,7 +8,7 @@ It's the simplest check that your key and model work.
 | `hy_openrouter.py` | The script |
 | `requirements.txt` | Python packages it needs |
 
-The key and model come from `Front B\.env`. If you don't have it yet, set it up first: see [Front B/README.md](../README.md).
+The key comes from `Front B\.env`. If you don't have it yet, set it up first: see [Front B/README.md](../README.md).
 
 ## Running
 
@@ -19,7 +19,7 @@ python -m pip install -r requirements.txt
 python hy_openrouter.py
 ```
 
-The prompt is the `"input"` line inside `hy_openrouter.py`. Change it and run again.
-To change the model, edit `OPENROUTER_MODEL=` in `Front B\.env`.
+The prompt is the `"input"` line inside `hy_openrouter.py` and the model is the `MODEL` line.
+Change them and run again.
 
 If it stops with an error, the table in [Front B/README.md](../README.md#if-something-goes-wrong) says what to do.

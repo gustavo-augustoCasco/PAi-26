@@ -7,7 +7,7 @@ PAi-26/
 ├── Front A/      (reserved, empty for now)
 ├── Front B/      LLMs that resolve merge conflicts — see Front B/README.md
 │   ├── OpenRouter/     first iteration: one prompt to an OpenRouter model
-│   ├── MergeSolver/    the backbone (merge_resolver), using OpenRouter models
+│   ├── MergeSolver/    the solver: rules without AI, then OpenRouter models
 │   └── dataset/        41 358 merge-conflict blocks (JSONL)
 ├── Front C/      (reserved, empty for now)
 └── .gitignore    keeps .env files (API keys) out of GitHub

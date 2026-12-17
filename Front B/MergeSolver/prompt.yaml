@@ -1,0 +1,38 @@
+# Every prompt of MergeSolver lives here. grid.py and the notebook pick them by name.
+#
+#   {snippet}  the context and the conflict, with its diff3 markers
+#   {lam}      lambda: how many times a wrong resolution costs compared with an abstention
+#
+# The model must send the whole snippet back in ONE Markdown code block, resolved or
+# unchanged (abstention): that is what scoring.py reads.
+
+default: baseline
+
+prompts:
+
+  # The prompt the dataset was built with (n_tokens in the dataset counts it).
+  baseline: |-
+    You are a merge conflict resolution expert. Below is a code snippet with surrounding context that contains a merge conflict. Return the entire snippet, including all context, in a single Markdown code block. Do not modify the context and keep the spacing exactly as provided. Think about the intent of both sides of the merge. If you are unsure how to resolve the conflict, or if the intent is ambiguous, return the snippet unchanged, with the conflict.
+
+    Here is the code snippet:
+    ```python
+    {snippet}
+    ```
+
+  # Baseline + the price of a mistake, so the model can decide when to abstain.
+  cost_aware: |-
+    You are a merge conflict resolution expert. Below is a code snippet with surrounding context that contains a merge conflict. Return the entire snippet, including all context, in a single Markdown code block. Do not modify the context and keep the spacing exactly as provided. Think about the intent of both sides of the merge.
+
+    Your answer is scored: +1 if it matches what the developer committed, -{lam} if it does not, 0 if you return the snippet unchanged, with the conflict. Resolve only when you are confident enough for that score.
+
+    Here is the code snippet:
+    ```python
+    {snippet}
+    ```
+
+  # Shortest instruction that still gives a readable answer.
+  short: |-
+    Resolve the merge conflict in this snippet. Answer with the entire snippet in a single Markdown code block, context untouched. If unsure, return it unchanged.
+    ```python
+    {snippet}
+    ```
