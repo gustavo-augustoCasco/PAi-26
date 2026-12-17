@@ -1,0 +1,25 @@
+IMPACT ANALYSIS — case-2-historical
+Scope: requests
+Graph: 79 files · 533 definitions · 152 internal calls resolved.
+Functions to review: 2 · Call sites: 3
+
+Modified function: requests.utils.requote_uri
+Definition: requests/utils.py:415
+Change: body
+Current signature: requote_uri(uri)
+
+Function to review: requests.models.PreparedRequest.prepare_url
+Direct dependency: this function calls the modified function requests.utils.requote_uri.
+  requests/models.py:402  |  requote_uri(urlunparse([scheme, netloc, path, None, query, fragment]))
+  Signature COMPATIBLE — The signature accepts these arguments. The behavior may still change.
+
+Function to review: requests.sessions.SessionRedirectMixin.resolve_redirects
+Direct dependency: this function calls the modified function requests.utils.requote_uri.
+  requests/sessions.py:135  |  requote_uri(url)
+  Signature COMPATIBLE — The signature accepts these arguments. The behavior may still change.
+  requests/sessions.py:137  |  requote_uri(url)
+  Signature COMPATIBLE — The signature accepts these arguments. The behavior may still change.
+
+Graph coverage · 1555 calls with no confirmed internal target.
+This count includes external code and built-in functions.
+Use --details or --json to inspect these calls.

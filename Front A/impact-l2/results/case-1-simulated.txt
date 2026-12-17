@@ -1,0 +1,26 @@
+IMPACT ANALYSIS — case-1-simulated
+Scope: src/requests
+Graph: 18 files · 240 definitions · 115 internal calls resolved.
+Functions to review: 2 · Call sites: 3
+
+Modified function: requests.utils.requote_uri
+Definition: src/requests/utils.py:650
+Change: signature, body
+Before:  requote_uri(uri)
+After: requote_uri(uri, *, safe_with_percent)
+
+Function to review: requests.models.PreparedRequest.prepare_url
+Direct dependency: this function calls the modified function requests.utils.requote_uri.
+  src/requests/models.py:480  |  requote_uri(urlunparse([scheme, netloc, path, None, query, fragment]))
+  Signature INCOMPATIBLE — Missing required argument safe_with_percent (keyword-only).
+
+Function to review: requests.sessions.SessionRedirectMixin.resolve_redirects
+Direct dependency: this function calls the modified function requests.utils.requote_uri.
+  src/requests/sessions.py:215  |  requote_uri(url)
+  Signature INCOMPATIBLE — Missing required argument safe_with_percent (keyword-only).
+  src/requests/sessions.py:217  |  requote_uri(url)
+  Signature INCOMPATIBLE — Missing required argument safe_with_percent (keyword-only).
+
+Graph coverage · 792 calls with no confirmed internal target.
+This count includes external code and built-in functions.
+Use --details or --json to inspect these calls.

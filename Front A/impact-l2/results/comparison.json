@@ -1,0 +1,146 @@
+[
+  {
+    "case": "case-1-simulated",
+    "scope": [
+      "src/requests"
+    ],
+    "before_commit": "b25c87d7cb8d6a18a37fa12442b5f883f9e41741",
+    "after_commit": "8f5625c86b4afe6c1db319ff0cbe373b9067fde1",
+    "expected": {
+      "function": "requests.utils.requote_uri",
+      "file": "src/requests/utils.py",
+      "line": 650,
+      "caller": "requests.models.PreparedRequest.prepare_url",
+      "location": "src/requests/models.py:480",
+      "compatibility": "incompatible"
+    },
+    "observed": {
+      "function": "requests.utils.requote_uri",
+      "labeled_call": {
+        "caller": "requests.models.PreparedRequest.prepare_url",
+        "file": "src/requests/models.py",
+        "line": 480,
+        "expression": "requote_uri",
+        "callee": "requests.utils.requote_uri",
+        "snippet": "requote_uri(urlunparse([scheme, netloc, path, None, query, fragment]))",
+        "direct_dependency": true,
+        "compatibility": "incompatible",
+        "rationale": "Missing required argument safe_with_percent (keyword-only)."
+      },
+      "summary": {
+        "indexed_files": 18,
+        "definitions": 240,
+        "edges": 115,
+        "unresolved_calls": 792,
+        "modified_functions": 1,
+        "functions_to_review": 2,
+        "call_sites": 3,
+        "compatible": 0,
+        "incompatible": 3,
+        "inconclusive": 0
+      }
+    },
+    "checks": {
+      "function_and_definition": true,
+      "caller_file_and_line": true,
+      "compatibility": true
+    },
+    "passed": true,
+    "other_unlabeled_calls": [
+      {
+        "caller": "requests.sessions.SessionRedirectMixin.resolve_redirects",
+        "file": "src/requests/sessions.py",
+        "line": 215,
+        "expression": "requote_uri",
+        "callee": "requests.utils.requote_uri",
+        "snippet": "requote_uri(url)",
+        "direct_dependency": true,
+        "compatibility": "incompatible",
+        "rationale": "Missing required argument safe_with_percent (keyword-only)."
+      },
+      {
+        "caller": "requests.sessions.SessionRedirectMixin.resolve_redirects",
+        "file": "src/requests/sessions.py",
+        "line": 217,
+        "expression": "requote_uri",
+        "callee": "requests.utils.requote_uri",
+        "snippet": "requote_uri(url)",
+        "direct_dependency": true,
+        "compatibility": "incompatible",
+        "rationale": "Missing required argument safe_with_percent (keyword-only)."
+      }
+    ]
+  },
+  {
+    "case": "case-2-historical",
+    "scope": [
+      "requests"
+    ],
+    "before_commit": "bd3cf95e34aa49c8d764c899672048df107e0d70",
+    "after_commit": "751b35c346e1cf373fcf4b2f19683ebfbd9dae3d",
+    "expected": {
+      "function": "requests.utils.requote_uri",
+      "file": "requests/utils.py",
+      "line": 415,
+      "caller": "requests.models.PreparedRequest.prepare_url",
+      "location": "requests/models.py:402",
+      "compatibility": "compatible"
+    },
+    "observed": {
+      "function": "requests.utils.requote_uri",
+      "labeled_call": {
+        "caller": "requests.models.PreparedRequest.prepare_url",
+        "file": "requests/models.py",
+        "line": 402,
+        "expression": "requote_uri",
+        "callee": "requests.utils.requote_uri",
+        "snippet": "requote_uri(urlunparse([scheme, netloc, path, None, query, fragment]))",
+        "direct_dependency": true,
+        "compatibility": "compatible",
+        "rationale": "The signature accepts these arguments. The behavior may still change."
+      },
+      "summary": {
+        "indexed_files": 79,
+        "definitions": 533,
+        "edges": 152,
+        "unresolved_calls": 1555,
+        "modified_functions": 1,
+        "functions_to_review": 2,
+        "call_sites": 3,
+        "compatible": 3,
+        "incompatible": 0,
+        "inconclusive": 0
+      }
+    },
+    "checks": {
+      "function_and_definition": true,
+      "caller_file_and_line": true,
+      "compatibility": true
+    },
+    "passed": true,
+    "other_unlabeled_calls": [
+      {
+        "caller": "requests.sessions.SessionRedirectMixin.resolve_redirects",
+        "file": "requests/sessions.py",
+        "line": 135,
+        "expression": "requote_uri",
+        "callee": "requests.utils.requote_uri",
+        "snippet": "requote_uri(url)",
+        "direct_dependency": true,
+        "compatibility": "compatible",
+        "rationale": "The signature accepts these arguments. The behavior may still change."
+      },
+      {
+        "caller": "requests.sessions.SessionRedirectMixin.resolve_redirects",
+        "file": "requests/sessions.py",
+        "line": 137,
+        "expression": "requote_uri",
+        "callee": "requests.utils.requote_uri",
+        "snippet": "requote_uri(url)",
+        "direct_dependency": true,
+        "compatibility": "compatible",
+        "rationale": "The signature accepts these arguments. The behavior may still change."
+      }
+    ]
+  }
+]

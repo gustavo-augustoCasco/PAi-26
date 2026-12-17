@@ -1,0 +1,114 @@
+{
+  "title": "Evaluation dataset for impact analysis on Requests",
+  "repository": "https://github.com/psf/requests",
+  "source_archive": "PAi26-Impact-OpenRouter-v2-Full-EN.zip",
+  "scope": "The labels cover the direct call from PreparedRequest.prepare_url to requote_uri. Other callers are outside the labeled dataset.",
+  "evaluation_method": "Check dependency detection and call compatibility separately. Reporting a dependency in case 2 is correct. Reporting a signature incompatibility in that case is a false alarm. Score dependency-only reports on dependency detection alone.",
+  "verification_method": "We inspected the import, call site, and signatures in both revisions, then ran the URL encoding functions in isolation. Generated reports capture the observed prototype output.",
+  "cases": [
+    {
+      "id": "case-1-simulated",
+      "source": "local_simulation_on_v2.32.5",
+      "before_commit": "b25c87d7cb8d6a18a37fa12442b5f883f9e41741",
+      "after_commit": "8f5625c86b4afe6c1db319ff0cbe373b9067fde1",
+      "source_directory": "src/requests",
+      "change": "The local value safe_with_percent became a required keyword-only parameter. The caller still passes only the URL.",
+      "input_files": {
+        "before": "case-1-simulated/before/",
+        "after": "case-1-simulated/after/",
+        "diff": "case-1-simulated/change.diff"
+      },
+      "modified_function": {
+        "name": "requests.utils.requote_uri",
+        "file": "src/requests/utils.py",
+        "before_line": 650,
+        "after_line": 650,
+        "before_signature": "def requote_uri(uri):",
+        "after_signature": "def requote_uri(uri, *, safe_with_percent):"
+      },
+      "expected_caller": {
+        "name": "requests.models.PreparedRequest.prepare_url",
+        "file": "src/requests/models.py",
+        "before_line": 480,
+        "after_line": 480,
+        "before_snippet": "url = requote_uri(urlunparse([scheme, netloc, path, None, query, fragment]))",
+        "after_snippet": "url = requote_uri(urlunparse([scheme, netloc, path, None, query, fragment]))"
+      },
+      "expected_result": {
+        "direct_dependency_found": true,
+        "call_compatibility": "incompatible",
+        "should_warn_about_incompatibility": true,
+        "rationale": "The call passes one positional argument for uri and omits the required safe_with_percent argument."
+      },
+      "supporting_evidence": {
+        "before_line": 658,
+        "before_code": "safe_with_percent = \"!#$%&'()*+,/:;=?@[]~\"",
+        "note": "The diff removes the local assignment."
+      },
+      "isolated_checks": [
+        {
+          "input": "http://example.com/get/test case",
+          "before": "http://example.com/get/test%20case",
+          "after": "TypeError: requote_uri() missing 1 required keyword-only argument: 'safe_with_percent'"
+        }
+      ],
+      "observed_prototype_output": null
+    },
+    {
+      "id": "case-2-historical",
+      "source": "public_history",
+      "before_commit": "bd3cf95e34aa49c8d764c899672048df107e0d70",
+      "after_commit": "751b35c346e1cf373fcf4b2f19683ebfbd9dae3d",
+      "source_directory": "requests",
+      "change": "The function began handling InvalidURL and retrying URL encoding. The signature and call stayed the same.",
+      "input_files": {
+        "before": "case-2-historical/before/",
+        "after": "case-2-historical/after/",
+        "diff": "case-2-historical/change.diff"
+      },
+      "modified_function": {
+        "name": "requests.utils.requote_uri",
+        "file": "requests/utils.py",
+        "before_line": 415,
+        "after_line": 415,
+        "before_signature": "def requote_uri(uri):",
+        "after_signature": "def requote_uri(uri):"
+      },
+      "expected_caller": {
+        "name": "requests.models.PreparedRequest.prepare_url",
+        "file": "requests/models.py",
+        "before_line": 402,
+        "after_line": 402,
+        "before_snippet": "url = requote_uri(urlunparse([scheme, netloc, path, None, query, fragment]))",
+        "after_snippet": "url = requote_uri(urlunparse([scheme, netloc, path, None, query, fragment]))"
+      },
+      "expected_result": {
+        "direct_dependency_found": true,
+        "call_compatibility": "compatible",
+        "should_warn_about_incompatibility": false,
+        "rationale": "The signature requote_uri(uri) still accepts the caller's single argument. Percent-sign handling changed for some inputs."
+      },
+      "supporting_evidence": {
+        "after_line": 428,
+        "after_snippet": [
+          "except InvalidURL:",
+          "return quote(uri, safe=safe_without_percent)"
+        ],
+        "note": "The new InvalidURL handler and fallback return statement."
+      },
+      "isolated_checks": [
+        {
+          "input": "http://example.com/fiz?buz=%25ppicture",
+          "before": "http://example.com/fiz?buz=%25ppicture",
+          "after": "http://example.com/fiz?buz=%25ppicture"
+        },
+        {
+          "input": "http://example.com/fiz?buz=%ppicture",
+          "before": "InvalidURL",
+          "after": "http://example.com/fiz?buz=%25ppicture"
+        }
+      ],
+      "observed_prototype_output": null
+    }
+  ]
+}
