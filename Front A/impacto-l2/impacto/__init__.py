@@ -1,4 +1,4 @@
-"""Ponto de integração da frente A."""
+"""Front A integration entry point."""
 from .analise import analisar
 from .entradas import ErroEntrada
 

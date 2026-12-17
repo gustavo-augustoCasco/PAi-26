@@ -1,4 +1,4 @@
-"""Diff unificado. Contadores independentes para remoções e adições."""
+"""Parse a unified diff with independent counters for removed and added lines."""
 from __future__ import annotations
 
 import re
@@ -18,7 +18,7 @@ class Lado:
         for numero, linha in self.trecho.items():
             if numero < 1 or numero > len(fonte) or fonte[numero - 1].removesuffix(b"\r") != linha:
                 raise ErroEntrada(
-                    f"Diff divergente em {self.arquivo}:{numero}. Confira as versões e o diff."
+                    f"Diff mismatch at {self.arquivo}:{numero}. Check both snapshots and the diff."
                 )
 
 
@@ -39,7 +39,7 @@ def _nome(raw: bytes, prefixo: str) -> str | None:
     try:
         return relativo(raw.decode("utf-8").removeprefix(prefixo))
     except UnicodeDecodeError as e:
-        raise ErroEntrada("Caminho no diff fora da codificação UTF-8.") from e
+        raise ErroEntrada("A path in the diff is not encoded in UTF-8.") from e
 
 
 def ler_diff(dados: bytes) -> list[tuple[Lado, Lado]]:
@@ -56,42 +56,42 @@ def ler_diff(dados: bytes) -> list[tuple[Lado, Lado]]:
             atual = None
         elif s.startswith(b"--- "):
             if i == len(linhas) or not linhas[i].startswith(b"+++ "):
-                raise ErroEntrada("Falta o cabeçalho +++ da versão posterior.")
+                raise ErroEntrada("The +++ header for the after snapshot is missing.")
             atual = (Lado(_nome(s[4:], "a/")), Lado(_nome(linhas[i][4:], "b/")))
             i += 1
             pares.append(atual)
         elif s.startswith(b"@@"):
             m = HUNK.match(s)
             if not m or atual is None:
-                raise ErroEntrada(f"Cabeçalho de trecho inválido na linha {i} do diff.")
+                raise ErroEntrada(f"Invalid hunk header at diff line {i}.")
             pos = [int(m[1]), int(m[3])]
             falta = [int(m[2] or 1), int(m[4] or 1)]
             while any(falta):
                 if i == len(linhas):
-                    raise ErroEntrada("Diff truncado. Faltam linhas no último trecho.")
+                    raise ErroEntrada("Truncated diff. The last hunk is missing lines.")
                 linha = linhas[i]
                 i += 1
-                if linha.startswith(b"\\ "):  # Marcador de ausência de quebra no fim do arquivo.
+                if linha.startswith(b"\\ "):  # Missing newline marker.
                     continue
                 acao = linha[:1]
                 if acao not in (b" ", b"-", b"+"):
-                    raise ErroEntrada(f"Conteúdo inválido na linha {i} do diff.")
+                    raise ErroEntrada(f"Invalid content at diff line {i}.")
                 for j, simbolo in enumerate((b"-", b"+")):
                     if acao not in (b" ", simbolo):
                         continue
                     lado = atual[j]
                     if not falta[j] or not lado.arquivo or pos[j] < 1:
-                        raise ErroEntrada(f"Contagem inválida na linha {i} do diff.")
+                        raise ErroEntrada(f"Invalid line count at diff line {i}.")
                     lado.trecho[pos[j]] = linha[1:]
                     if acao == simbolo:
                         lado.linhas.add(pos[j])
                     pos[j] += 1
                     falta[j] -= 1
         elif atual and s.startswith((b"+", b"-", b" ")):
-            raise ErroEntrada(f"Linhas excedentes no trecho do diff, linha {i}.")
+            raise ErroEntrada(f"Extra lines in the diff hunk at line {i}.")
     if not pares and not any(l.startswith(b"diff --git ") for l in linhas):
-        raise ErroEntrada("O arquivo não contém um diff unificado reconhecível.")
+        raise ErroEntrada("The file does not contain a recognizable unified diff.")
     for par in pares:
         if not any(l.linhas for l in par):
-            raise ErroEntrada("Diff sem alterações após os cabeçalhos --- e +++.")
+            raise ErroEntrada("The diff contains no changes after the --- and +++ headers.")
     return pares

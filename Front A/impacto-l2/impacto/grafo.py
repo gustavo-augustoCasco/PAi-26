@@ -1,4 +1,4 @@
-"""Índice léxico de funções e imports, seguido da resolução de chamadas diretas."""
+"""Index functions and imports by lexical scope, then resolve direct calls."""
 from __future__ import annotations
 
 import ast
@@ -33,22 +33,22 @@ class Ambiente:
     estrela: bool = False
 
     def registrar(self, nome: str, valor: Vinculo | None = None):
-        # Havendo mais de uma atribuição, evita adivinhar o valor em execução.
+        # Multiple assignments make the runtime binding uncertain.
         self.nomes[nome] = None if nome in self.nomes else valor
 
     def buscar(self, nome: str, linha: int | None = None):
         if self.estrela:
-            return None, "importação com *"
+            return None, "wildcard import"
         if nome in self.nomes:
             v = self.nomes[nome]
             if v is None or (linha and v.linha > linha):
-                return None, "nome local, redefinido ou incerto"
+                return None, "local, rebound, or uncertain name"
             return v, None
         if self.pai:
             return self.pai.buscar(nome)
         if nome in vars(builtins):
-            return None, "função ou tipo nativo"
-        return None, "nome sem definição no escopo"
+            return None, "built-in function or type"
+        return None, "no definition in scope"
 
 
 @dataclass
@@ -64,12 +64,12 @@ class Funcao:
         return min([self.no.lineno] + [d.lineno for d in self.no.decorator_list])
 
     def dados(self):
-        return {"nome": self.nome, "arquivo": self.arquivo, "linha": self.no.lineno,
-                "fim": self.no.end_lineno}
+        return {"name": self.nome, "file": self.arquivo, "line": self.no.lineno,
+                "end_line": self.no.end_lineno}
 
 
 class Indice(ast.NodeVisitor):
-    """Primeira passagem por um arquivo. Não importa nem executa o módulo analisado."""
+    """First pass over a file using its syntax tree."""
 
     def __init__(self, arquivo: str, dados: bytes):
         self.arquivo = arquivo
@@ -88,7 +88,7 @@ class Indice(ast.NodeVisitor):
         self._bloco(arvore.body)
 
     def _bloco(self, corpo):
-        # Um import sob if/try ou em um laço pode não estar ativo.
+        # An import under if/try or in a loop may be inactive.
         self.diretos.update(corpo)
         for comando in corpo:
             self.visit(comando)
@@ -127,7 +127,7 @@ class Indice(ast.NodeVisitor):
         completo = f"{self.prefixo}.{no.name}"
         self._definir(no, no.name, completo, "definição")
         anterior = self.ambiente, self.prefixo, self.funcao, self.em_classe
-        # Em métodos, nomes livres não são buscados no dicionário da classe.
+        # Methods resolve free names outside the class namespace.
         pai = self.ambiente.pai if self.em_classe else self.ambiente
         self.ambiente, self.prefixo = Ambiente(pai), completo
         self.funcao = Funcao(completo, self.arquivo, no, self.ambiente)
@@ -169,7 +169,7 @@ class Indice(ast.NodeVisitor):
         self.generic_visit(no)
 
     def visit_Lambda(self, no):
-        # Não atribuir chamadas de uma função anônima à função externa.
+        # Keep anonymous-function calls out of the enclosing function.
         pass
 
     def visit_ListComp(self, no):
@@ -186,9 +186,9 @@ class Indice(ast.NodeVisitor):
         self.generic_visit(no)
 
     def internas(self, linhas: set[int]):
-        """Atribui somente linhas contidas de fato em uma definição."""
+        """Associate lines with definitions that contain them."""
         escolhidas = {}
-        # A visita é pré-ordem. Funções internas sobrescrevem seus contêineres.
+        # Preorder traversal lets nested functions take priority.
         for f in self.funcoes:
             for n in linhas:
                 if f.inicio <= n <= f.no.end_lineno:
@@ -203,19 +203,19 @@ def _alvo(chamada, ambiente):
         partes.append(expr.attr)
         expr = expr.value
     if not isinstance(expr, ast.Name):
-        return None, "destino calculado em execução"
+        return None, "target computed at runtime"
     v, erro = ambiente.buscar(expr.id, chamada.lineno)
     if not v:
-        return None, "atributo de objeto sem tipo resolvido" if partes else erro
+        return None, "object attribute with unresolved type" if partes else erro
     if partes and v.tipo == "definição":
-        return None, "atributo de função sem destino estático"
+        return None, "function attribute with no static target"
     if not partes and v.tipo == "módulo":
-        return None, "módulo usado como chamável"
+        return None, "module used as a callable"
     return ".".join([v.destino] + partes[::-1]), None
 
 
 class Grafo:
-    """Segunda passagem. As arestas também são indexadas pela função chamada."""
+    """Second pass. Index edges by the function being called."""
 
     def __init__(self, indices: dict[str, Indice]):
         self.definicoes = defaultdict(list)
@@ -235,33 +235,33 @@ class Grafo:
                     if alvo:
                         defs = self.definicoes.get(alvo, [])
                         if len(defs) != 1:
-                            erro = ("definição ambígua" if defs else
-                                    "destino externo ou fora do índice")
+                            erro = ("ambiguous definition" if defs else
+                                    "external or unindexed target")
                         else:
                             destino = indices[defs[0].arquivo]
                             if len(modulos[destino.modulo]) != 1:
-                                erro = "módulo ambíguo"
-                            # Um import não deve atravessar uma redefinição no módulo de origem.
+                                erro = "ambiguous module"
+                            # Rebinding in the source module makes the import target uncertain.
                             elif defs[0].ambiente.pai is destino.global_:
                                 vinculo, _ = destino.global_.buscar(defs[0].no.name)
                                 if not vinculo or vinculo.destino != alvo:
-                                    erro = "destino redefinido ou condicional"
+                                    erro = "rebound or conditional target"
                     if len(self.definicoes[f.nome]) > 1:
-                        erro = "chamador com definição ambígua"
+                        erro = "caller with an ambiguous definition"
                     registro = {
-                        "chamador": f.nome, "arquivo": f.arquivo, "linha": chamada.lineno,
-                        "expressao": ast.unparse(chamada.func),
+                        "caller": f.nome, "file": f.arquivo, "line": chamada.lineno,
+                        "expression": ast.unparse(chamada.func),
                     }
                     if erro:
-                        self.pendentes.append({**registro, "motivo": erro})
+                        self.pendentes.append({**registro, "reason": erro})
                     else:
-                        ligacao = {**registro, "chamado": alvo, "trecho": ast.unparse(chamada)}
+                        ligacao = {**registro, "callee": alvo, "snippet": ast.unparse(chamada)}
                         self.ligacoes.append(ligacao)
                         self.entradas[alvo].append((ligacao, chamada))
 
     def dados(self):
         return {
-            "nos": [f.dados() for defs in self.definicoes.values() for f in defs],
-            "ligacoes": self.ligacoes,
-            "nao_resolvidas": self.pendentes,
+            "nodes": [f.dados() for defs in self.definicoes.values() for f in defs],
+            "edges": self.ligacoes,
+            "unresolved_calls": self.pendentes,
         }

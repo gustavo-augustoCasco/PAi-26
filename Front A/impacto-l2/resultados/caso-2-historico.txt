@@ -1,25 +1,25 @@
-ANÁLISE DE IMPACTO — caso-2-historico
-Escopo: requests
-Grafo: 79 arquivos · 533 definições · 152 chamadas internas identificadas.
-Funções a revisar: 2 · Locais de chamada: 3
+IMPACT ANALYSIS — caso-2-historico
+Scope: requests
+Graph: 79 files · 533 definitions · 152 internal calls resolved.
+Functions to review: 2 · Call sites: 3
 
-Função alterada: requests.utils.requote_uri
-Definição: requests/utils.py:415
-Mudança: corpo
-Assinatura atual: requote_uri(uri)
+Modified function: requests.utils.requote_uri
+Definition: requests/utils.py:415
+Change: body
+Current signature: requote_uri(uri)
 
-Função a revisar: requests.models.PreparedRequest.prepare_url
-Dependência direta: sim. Chama requests.utils.requote_uri, que foi alterada.
+Function to review: requests.models.PreparedRequest.prepare_url
+Direct dependency: this function calls the modified function requests.utils.requote_uri.
   requests/models.py:402  |  requote_uri(urlunparse([scheme, netloc, path, None, query, fragment]))
-  Assinatura COMPATÍVEL — A assinatura aceita os argumentos fornecidos. O comportamento pode mudar.
+  Signature COMPATIBLE — The signature accepts these arguments. The behavior may still change.
 
-Função a revisar: requests.sessions.SessionRedirectMixin.resolve_redirects
-Dependência direta: sim. Chama requests.utils.requote_uri, que foi alterada.
+Function to review: requests.sessions.SessionRedirectMixin.resolve_redirects
+Direct dependency: this function calls the modified function requests.utils.requote_uri.
   requests/sessions.py:135  |  requote_uri(url)
-  Assinatura COMPATÍVEL — A assinatura aceita os argumentos fornecidos. O comportamento pode mudar.
+  Signature COMPATIBLE — The signature accepts these arguments. The behavior may still change.
   requests/sessions.py:137  |  requote_uri(url)
-  Assinatura COMPATÍVEL — A assinatura aceita os argumentos fornecidos. O comportamento pode mudar.
+  Signature COMPATIBLE — The signature accepts these arguments. The behavior may still change.
 
-Limites do grafo · 1555 chamadas sem destino interno confirmado.
-A contagem inclui código externo e funções nativas. Não representa erros.
-Consulte --detalhes ou --json para ver essas chamadas.
+Graph coverage · 1555 calls with no confirmed internal target.
+This count includes external code and built-in functions.
+Use --details or --json to inspect these calls.

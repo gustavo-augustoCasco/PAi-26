@@ -1,136 +1,96 @@
-# PAi 26 · Thales | Análise de impacto em Python
+# PAi 26 · Thales | Python change impact analysis
 
-**Frente A · Protótipo L2**  
-O programa encontra funções que chamam uma função alterada. Para cada chamada, mostra o arquivo, a linha e se os argumentos ainda são aceitos. A decisão de editar o código fica com o desenvolvedor.
+**Front A · L2 prototype with optional L3 behavior analysis**
 
-## Experimente em um minuto
+The prototype finds functions that call a modified function and reports each call site, its location, and whether the arguments still match the signature. The optional OpenRouter stage proposes possible behavior changes and tests to verify them. The developer reviews the report and decides how to act.
 
-1. Extraia o ZIP. Abra o terminal na pasta que contém `analisar_impacto.py` e `avaliar.py`.
-2. Use Python 3.12 ou 3.13, versões testadas. Se o comando `python` não estiver disponível, use `py -3` no Windows ou `python3` no macOS e Linux.
-3. Execute a demonstração com os dois casos incluídos.
+## Run the included demo
 
-```bash
-python avaliar.py
-```
+Open a terminal in the extracted folder containing `analyze_impact.py` and `evaluate.py`. Use Python 3.12 or 3.13. On Windows, `py -3` also works if `python` is unavailable.
 
-O último resultado esperado é **2/2 casos de referência aprovados**. A demonstração roda localmente, sem instalar Requests, Git ou pacotes via pip. A opção `--salvar` atualiza as cópias dos resultados em `resultados/`. A referência permanece intacta.
+~~~sh
+python evaluate.py
+~~~
 
-## Ativar a análise de comportamento com OpenRouter
+Both Requests reference cases should pass. The demo reads the bundled snapshots locally and requires only the Python standard library. Run `python evaluate.py --save` to refresh the English reports and comparison JSON in `resultados/`.
 
-1. No [painel do OpenRouter](https://openrouter.ai/settings/keys), selecione a organização **Thales - ECL PAi 26** e o workspace do projeto. Crie ali uma chave de API de inferência com as permissões e o orçamento do workspace. A participação na organização dá acesso ao workspace conforme o papel atribuído. Se a tela não oferecer a criação de chaves, verifique o workspace selecionado e consulte o administrador da organização.
-2. Abra o PowerShell do VS Code na pasta que contém `analisar_impacto.py`. Use este comando para carregar a chave na sessão atual, com entrada oculta.
+## Enable OpenRouter behavior analysis
 
-```powershell
-$env:OPENROUTER_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host "Chave de API do OpenRouter" -AsSecureString)).Password
-python analisar_impacto.py --listar-modelos
-```
+Use an API key from the **Thales - ECL PAi 26** workspace and choose a model available to that key. In PowerShell, load the key into the current session using hidden input.
 
-3. Copie o ID de um modelo de texto que o workspace autorize. Substitua `ID_DO_MODELO` e execute o teste no caso público do Requests.
+~~~powershell
+$env:OPENROUTER_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host "OpenRouter API key" -AsSecureString)).Password
+python analyze_impact.py --list-models
+~~~
 
-```powershell
-python analisar_impacto.py --antes casos/caso-2-historico/antes --depois casos/caso-2-historico/depois --diff casos/caso-2-historico/alteracao.diff --escopo requests --ia --modelo "ID_DO_MODELO"
-```
+Run the historical Requests example with the same model tested in the Portuguese prototype. If your workspace uses another model, pass its ID with `--model`.
 
-Para guardar o modelo durante a sessão do PowerShell, defina `$env:OPENROUTER_MODEL = "ID_DO_MODELO"` e dispense a opção `--modelo`. O mesmo modo funciona com `--repo` e pode emitir a saída estruturada com `--json`. A execução sem `--ia`, inclusive `python avaliar.py`, continua local.
+~~~powershell
+python analyze_impact.py --before casos/caso-2-historico/antes --after casos/caso-2-historico/depois --diff casos/caso-2-historico/alteracao.diff --scope requests --ai --model "openai/gpt-4.1-mini"
+~~~
 
-Use a opção de IA apenas com código público ou código não classificado autorizado para esse serviço. O acesso à organização do OpenRouter não autoriza o envio de código confidencial. Mantenha a chave no ambiente do terminal e fora do repositório, do chat e dos relatórios.
+The terminal shows the static findings and the **BEHAVIOR ANALYSIS · OPENROUTER** section. The model instructions request explanations and suggested tests in English. You can also set `OPENROUTER_MODEL` instead of passing `--model`. With `--ai` omitted, the analysis runs locally.
 
-O modo opcional envia, em uma única requisição, o diff de cada função alterada selecionada e trechos dos chamadores identificados pelo grafo. Agrupa as chamadas de um mesmo chamador, limita o envio a seis pares e a 24.000 bytes de contexto, e informa se algum par ficou de fora. O relatório separa os alertas de assinatura das hipóteses sobre comportamento. O modelo indica uma linha numerada do contexto e o programa recupera o trecho correspondente no código. A interpretação continua sujeita a revisão e testes.
+Use the OpenRouter option with public code or unclassified code authorized for that service. Keep the key in your local session. The included Requests examples are public.
 
-Se a consulta ou a validação falhar, a CLI imprime a análise estática e registra o motivo no bloco do OpenRouter. A execução retorna código `1` quando nenhuma avaliação da consulta é aceita. O catálogo consulta o endpoint de modelos filtrado pela chave, sem enviar código. A validação automatizada deste pacote usa respostas simuladas.
+The integration sends one request with up to six modified-function and caller pairs and a 24,000-byte context limit. It groups multiple call sites in the same caller and includes the relevant function diff, caller snippets, and signature findings. The model cites a numbered line and the program displays the matching source text. Review behavior hypotheses against the code or confirm them with tests. If the API or response validation fails, the terminal shows the static report and the reason for the failure.
 
-## Analisar seu próprio repositório Git
+## Analyze a local Git repository
 
-Salve sua edição em um projeto Python com pelo menos um commit. Na pasta do protótipo, passe o caminho do projeto ao comando. Substitua o caminho entre aspas pelo caminho real.
+Save your Python edits in a local repository with at least one commit. Install Git for this mode, then pass the repository path.
 
-```bash
-python analisar_impacto.py --repo "/caminho/para/meu-projeto"
-```
+~~~sh
+python analyze_impact.py --repo "../my-project"
+python analyze_impact.py --repo "../my-project" --scope src tests
+python analyze_impact.py --repo "../my-project" --json > report.json
+~~~
 
-É necessário ter o executável Git instalado para este modo. A ferramenta identifica a raiz mesmo quando o caminho aponta para uma subpasta. Compara o último commit local, `HEAD`, com os arquivos salvos no disco. Inclui o efeito conjunto das mudanças preparadas e das que ainda não foram preparadas. Arquivos novos ainda não adicionados ao Git ficam de fora. Se já fez o commit e a pasta está limpa, o diff estará vazio.
+The comparison uses local `HEAD` and the saved working tree. It includes staged and unstaged changes to tracked paths. Add a new file to Git to include it in the diff. The tool reads the repository and keeps Git operations read-only. Add `--details` to inspect calls whose targets were not confirmed. Add `--help` to list all options.
 
-O programa lê o Git local e os arquivos. Ele não troca de branch, não edita o índice, não faz commit e não pede uma conta do GitHub. Não envie relatórios contendo trechos confidenciais a serviços externos.
+## Reproduce the two snapshots
 
-### Limitar o escopo e obter o grafo
+The snapshots retain their original paths so existing demo commands still work. Both of these commands perform static analysis.
 
-Os caminhos de `--escopo` são relativos à raiz do projeto. Inclua a função modificada **e os arquivos onde podem estar seus chamadores**. Sem filtro, a busca cobre os arquivos Python rastreados disponíveis no diretório de trabalho.
+**Case 1 · Simulated signature change**
 
-```bash
-python analisar_impacto.py --repo ../requests --escopo src/requests
-python analisar_impacto.py --repo ../requests --escopo src/requests/utils.py src/requests/models.py
-python analisar_impacto.py --repo ../requests --json > relatorio.json
-python analisar_impacto.py --help
-```
+~~~sh
+python analyze_impact.py --before casos/caso-1-simulado/antes --after casos/caso-1-simulado/depois --diff casos/caso-1-simulado/alteracao.diff --scope src/requests
+~~~
 
-O terminal resume as chamadas sem destino confirmado. Use `--detalhes` para listá-las, ou `--json` para obter também os nós e as ligações do grafo. Sem mudanças Python no escopo, o programa encerra a análise antes de montar o grafo.
+**Case 2 · Historical behavior change**
 
-## Reproduzir um caso sem Git
+~~~sh
+python analyze_impact.py --before casos/caso-2-historico/antes --after casos/caso-2-historico/depois --diff casos/caso-2-historico/alteracao.diff --scope requests
+~~~
 
-Cada comando usa duas pastas de código e o diff unificado do Git que corresponde a essas versões. A comparação verifica as linhas presentes nos trechos do diff. Mantenha os três insumos juntos.
+The original Portuguese commands and option names remain accepted, including `python analisar_impacto.py`, `python avaliar.py`, `--antes`, `--depois`, `--escopo`, and `--ia`. They produce the English output in this edition.
 
-**1 · Alteração simulada sobre o Requests 2.32.5**
+## Interpret the report
 
-```bash
-python analisar_impacto.py --antes casos/caso-1-simulado/antes --depois casos/caso-1-simulado/depois --diff casos/caso-1-simulado/alteracao.diff --escopo src/requests
-```
+- **Direct dependency** identifies a call to the modified function. The graph points from caller to callee and the analysis looks up incoming edges.
+- **Incompatible signature** indicates an argument mismatch, such as a missing required argument.
+- **Compatible signature** indicates that the current signature accepts the arguments. The returned value, exceptions, or other behavior may still change.
+- **Inconclusive signature** flags calls that need more information, for example when argument unpacking or decorators prevent a reliable check.
+- **Calls with no confirmed internal target** can include code outside the scope, built-ins, and dynamic calls. This count describes graph coverage.
+- **Possible impact** in the OpenRouter section is a hypothesis with a source reference. The cited line is checked against the supplied context. A code review or test verifies the behavior itself.
 
-**2 · Alteração histórica do Requests**
+Exit codes are `0` for a completed run, `1` for an input, execution, or complete AI assessment failure, and `2` for invalid command-line arguments. A signature incompatibility is a report finding.
 
-```bash
-python analisar_impacto.py --antes casos/caso-2-historico/antes --depois casos/caso-2-historico/depois --diff casos/caso-2-historico/alteracao.diff --escopo requests
-```
+## Integration and tests
 
-Para uma primeira demonstração com apenas um chamador, substitua o filtro do primeiro comando por `--escopo src/requests/utils.py src/requests/models.py`. Sem `--escopo`, os arquivos de testes também participam. A varredura das pastas exportadas ignora `.git`, `__pycache__`, `.venv` e `venv`.
+The existing Python entry point `impacto.analisar` returns the structured report. The English edition uses JSON schema version 2 with English fields and status values. For example, `changes[].calls[]` holds the call sites, `graph.unresolved_calls` lists unresolved calls, and `ai.assessments` contains the optional model results. Consumers of the Portuguese schema should update their field mappings before switching.
 
-## Ler um alerta
+~~~python
+from impacto import analisar
 
-- **Dependência direta** indica que a função a revisar contém uma chamada à função alterada. A seta no grafo vai de quem chama para quem é chamado. A busca pelo impacto consulta a direção inversa.
-- **Incompatível** indica um problema na passagem de argumentos, como a ausência de um parâmetro obrigatório. A verificação usa a chamada posterior, inclusive quando ela já foi ajustada.
-- **Compatível** indica que a assinatura aceita os argumentos fornecidos. Uma mudança no comportamento da função ainda pode exigir revisão ou testes.
-- **Inconclusiva** indica que o destino foi identificado, mas não é seguro concluir se a assinatura aceita a chamada. Exemplos incluem expansão de argumentos e decoradores.
-- **Chamada sem destino confirmado** fica registrada à parte. A contagem pode incluir funções nativas, bibliotecas externas e métodos de objetos. Não localizá-la no grafo não permite concluir que o projeto inteiro está livre de impactos.
+report = analisar(repo="../requests", escopo=["src/requests"])
+for change in report["changes"]:
+    for call in change["calls"]:
+        print(call["caller"], call["file"], call["line"], call["compatibility"])
+~~~
 
-O analisador retorna código de saída `0` ao concluir a análise, inclusive com incompatibilidades ou diff vazio. Retorna `1` para falhas de execução ou de leitura e `2` para uso incorreto da linha de comando. Erros vão para a saída de erro. Um arquivo com sintaxe inválida pode gerar análise parcial, com aviso, ou impedir a execução se for essencial para a comparação.
-
-## Integração com a frente C
-
-O núcleo devolve um dicionário serializável. A CLI usa o mesmo resultado para montar texto ou JSON.
-
-```python
-from impacto import analisar, ErroEntrada
-
-try:
-    resultado = analisar(repo="../requests", escopo=["src/requests"])
-except ErroEntrada as erro:
-    print(erro)
-else:
-    for mudanca in resultado["alteracoes"]:
-        for uso in mudanca["chamadas"]:
-            print(uso["chamador"], uso["arquivo"], uso["linha"], uso["compatibilidade"])
-```
-
-| Componente | Responsabilidade |
-|---|---|
-| `analisar_impacto.py` | Lê opções do terminal e formata o resultado. |
-| `impacto/entradas.py` | Obtém o diff e os arquivos locais dos dois modos de entrada. |
-| `impacto/diferencas.py` | Acompanha a numeração antiga e nova de cada trecho. |
-| `impacto/grafo.py` | Indexa definições e imports com AST. Em seguida, resolve chamadas e indexa chamadores. |
-| `impacto/assinatura.py` | Compara as definições. Usa `inspect.Signature.bind` com marcadores, sem avaliar o valor dos argumentos. |
-| `impacto/analise.py` | Liga o diff à função mais interna, consulta o grafo posterior e organiza o relatório. |
-| `impacto/ia.py` | Prepara o contexto e confere as respostas opcionais do modelo. |
-| `impacto/openrouter.py` | Consulta o catálogo e chama a API de inferência via HTTPS. |
-| `avaliar.py` | Executa a CLI e só então compara os resultados com a referência. |
-| `testes/` | Contém os testes de regressão do protótipo. |
-
-O resultado tem os campos `estado`, `origem`, `modo`, `escopo`, `resumo`, `alteracoes`, `avisos` e `grafo`. Os nós, as ligações e as chamadas sem destino confirmado ficam em `grafo.nos`, `grafo.ligacoes` e `grafo.nao_resolvidas`. As evidências em `trecho` são reconstruídas pela AST e podem ter formatação diferente da original.
-
-## Conferir a entrega
-
-```bash
+~~~sh
 python -m unittest discover -s testes -v
-python avaliar.py --salvar
-```
+~~~
 
-O primeiro comando roda os testes do analisador. Três testes criam repositórios temporários e são ignorados se não houver Git. O segundo atualiza os relatórios dos dois casos e a comparação em JSON. Consulte [Resultados e limites do piloto](Resultados-L2.md).
-
-Os exemplos vêm de [psf/requests](https://github.com/psf/requests). A pasta `casos/` inclui os arquivos Python das duas versões de cada caso, os diffs originais, os avisos de licença e a referência de avaliação. A primeira alteração é uma simulação local. Os identificadores das revisões estão em `casos/LEIA-ME.txt`. Os arquivos do Requests são insumos de leitura, mantidos separados do código do protótipo.
+The OpenRouter tests simulate responses and check the English instructions, formatting, and evidence validation. The fixtures come from [Requests](https://github.com/psf/requests). Their original Python files, diffs, and license notices are preserved. See [the L2 results](Results-L2.md) and [fixture notes](casos/README.txt) for details.

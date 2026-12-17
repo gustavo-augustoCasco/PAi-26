@@ -1,4 +1,4 @@
-"""Compara estruturas da AST e associa argumentos sem avaliar os seus valores."""
+"""Compare AST structures and bind arguments without evaluating their values."""
 import ast
 from inspect import Parameter as P, Signature
 
@@ -15,12 +15,12 @@ def _estrutura(nos):
 def diferencas(antes, depois):
     campos = []
     if _estrutura([antes.args, antes.returns]) != _estrutura([depois.args, depois.returns]):
-        campos.append("assinatura")
+        campos.append("signature")
     if _estrutura(antes.body) != _estrutura(depois.body):
-        campos.append("corpo")
+        campos.append("body")
     if type(antes) is not type(depois) or _estrutura(antes.decorator_list) != _estrutura(depois.decorator_list):
-        campos.append("decoradores ou modo assíncrono")
-    return campos or ["texto sem diferença estrutural identificada"]
+        campos.append("decorators or async status")
+    return campos or ["text edit with no structural change detected"]
 
 
 def _assinatura(a: ast.arguments) -> Signature:
@@ -40,25 +40,25 @@ def _assinatura(a: ast.arguments) -> Signature:
 
 
 def verificar(funcao, chamada: ast.Call):
-    """Retorna (classificação, evidência). None é um marcador, jamais o valor inferido."""
+    """Return the classification and rationale. None serves as a placeholder."""
     if funcao.decorator_list:
-        return "inconclusiva", "Um decorador pode alterar a forma de chamar a função."
+        return "inconclusive", "A decorator may change how the function is called."
     if any(isinstance(a, ast.Starred) for a in chamada.args) or any(
         k.arg is None for k in chamada.keywords
     ):
-        return "inconclusiva", "Há expansão de argumentos por * ou **."
+        return "inconclusive", "The call unpacks arguments with * or **."
     nomes = [k.arg for k in chamada.keywords]
     if len(set(nomes)) != len(nomes):
-        return "incompativel", "Há nomes de argumentos repetidos."
+        return "incompatible", "The call repeats keyword argument names."
     try:
         assinatura = _assinatura(funcao.args)
     except ValueError:
-        return "inconclusiva", "A assinatura não pôde ser representada."
+        return "inconclusive", "The function signature could not be represented."
     n = len(chamada.args)
     try:
         assinatura.bind(*([None] * n), **dict.fromkeys(nomes))
     except TypeError as erro:
-        # Não depender dos textos de erro do interpretador para classificar as chamadas.
+        # Classify calls independently of interpreter error messages.
         params = list(assinatura.parameters.values())
         pos = [p for p in params if p.kind in (P.POSITIONAL_ONLY, P.POSITIONAL_OR_KEYWORD)]
         passados = {p.name for p in pos[:n]}
@@ -67,16 +67,16 @@ def verificar(funcao, chamada: ast.Call):
                 continue
             if p.name in passados:
                 if p.kind != P.POSITIONAL_ONLY and p.name in nomes:
-                    return "incompativel", f"O argumento {p.name} foi fornecido duas vezes."
+                    return "incompatible", f"The call supplies {p.name} twice."
                 continue
             if p.default is P.empty and (p.kind == P.POSITIONAL_ONLY or p.name not in nomes):
-                detalhe = {P.KEYWORD_ONLY: " (somente por nome)", P.POSITIONAL_ONLY: " (posicional)"}
-                return "incompativel", f"Falta o argumento obrigatório {p.name}{detalhe.get(p.kind, '')}."
+                detalhe = {P.KEYWORD_ONLY: " (keyword-only)", P.POSITIONAL_ONLY: " (positional-only)"}
+                return "incompatible", f"Missing required argument {p.name}{detalhe.get(p.kind, '')}."
         if n > len(pos) and not funcao.args.vararg:
-            return "incompativel", f"Foram passados {n} posicionais. O máximo é {len(pos)}."
+            return "incompatible", f"The call passes {n} positional arguments. The maximum is {len(pos)}."
         permitidos = {p.name for p in params if p.kind in (P.POSITIONAL_OR_KEYWORD, P.KEYWORD_ONLY)}
         for nome in nomes:
             if nome not in permitidos and not funcao.args.kwarg:
-                return "incompativel", f"A assinatura não aceita {nome} como argumento nomeado."
-        return "inconclusiva", f"A associação de argumentos exige revisão ({erro})."
-    return "compativel", "A assinatura aceita os argumentos fornecidos. O comportamento pode mudar."
+                return "incompatible", f"The signature does not accept {nome} as a keyword argument."
+        return "inconclusive", f"Argument binding requires review ({erro})."
+    return "compatible", "The signature accepts these arguments. The behavior may still change."
