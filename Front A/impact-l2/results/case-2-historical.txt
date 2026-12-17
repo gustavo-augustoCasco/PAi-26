@@ -1,4 +1,4 @@
-IMPACT ANALYSIS — caso-2-historico
+IMPACT ANALYSIS — case-2-historical
 Scope: requests
 Graph: 79 files · 533 definitions · 152 internal calls resolved.
 Functions to review: 2 · Call sites: 3

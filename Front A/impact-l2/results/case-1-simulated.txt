@@ -1,4 +1,4 @@
-IMPACT ANALYSIS — caso-1-simulado
+IMPACT ANALYSIS — case-1-simulated
 Scope: src/requests
 Graph: 18 files · 240 definitions · 115 internal calls resolved.
 Functions to review: 2 · Call sites: 3

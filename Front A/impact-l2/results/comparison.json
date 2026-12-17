@@ -1,6 +1,6 @@
 [
   {
-    "case": "caso-1-simulado",
+    "case": "case-1-simulated",
     "scope": [
       "src/requests"
     ],
@@ -72,7 +72,7 @@
     ]
   },
   {
-    "case": "caso-2-historico",
+    "case": "case-2-historical",
     "scope": [
       "requests"
     ],

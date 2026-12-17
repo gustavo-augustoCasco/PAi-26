@@ -12,7 +12,7 @@ Open a terminal in the extracted folder containing `analyze_impact.py` and `eval
 python evaluate.py
 ~~~
 
-Both Requests reference cases should pass. The demo reads the bundled snapshots locally and requires only the Python standard library. Run `python evaluate.py --save` to refresh the English reports and comparison JSON in `resultados/`.
+Both Requests reference cases should pass. The demo reads the bundled snapshots locally and requires only the Python standard library. Run `python evaluate.py --save` to refresh the English reports and comparison JSON in `results/`.
 
 ## Enable OpenRouter behavior analysis
 
@@ -26,7 +26,7 @@ python analyze_impact.py --list-models
 Run the historical Requests example with the same model tested in the Portuguese prototype. If your workspace uses another model, pass its ID with `--model`.
 
 ~~~powershell
-python analyze_impact.py --before casos/caso-2-historico/antes --after casos/caso-2-historico/depois --diff casos/caso-2-historico/alteracao.diff --scope requests --ai --model "openai/gpt-4.1-mini"
+python analyze_impact.py --before cases/case-2-historical/before --after cases/case-2-historical/after --diff cases/case-2-historical/change.diff --scope requests --ai --model "openai/gpt-4.1-mini"
 ~~~
 
 The terminal shows the static findings and the **BEHAVIOR ANALYSIS · OPENROUTER** section. The model instructions request explanations and suggested tests in English. You can also set `OPENROUTER_MODEL` instead of passing `--model`. With `--ai` omitted, the analysis runs locally.
@@ -49,21 +49,19 @@ The comparison uses local `HEAD` and the saved working tree. It includes staged 
 
 ## Reproduce the two snapshots
 
-The snapshots retain their original paths so existing demo commands still work. Both of these commands perform static analysis.
+The commands below perform static analysis on the two bundled cases.
 
 **Case 1 · Simulated signature change**
 
 ~~~sh
-python analyze_impact.py --before casos/caso-1-simulado/antes --after casos/caso-1-simulado/depois --diff casos/caso-1-simulado/alteracao.diff --scope src/requests
+python analyze_impact.py --before cases/case-1-simulated/before --after cases/case-1-simulated/after --diff cases/case-1-simulated/change.diff --scope src/requests
 ~~~
 
 **Case 2 · Historical behavior change**
 
 ~~~sh
-python analyze_impact.py --before casos/caso-2-historico/antes --after casos/caso-2-historico/depois --diff casos/caso-2-historico/alteracao.diff --scope requests
+python analyze_impact.py --before cases/case-2-historical/before --after cases/case-2-historical/after --diff cases/case-2-historical/change.diff --scope requests
 ~~~
-
-The original Portuguese commands and option names remain accepted, including `python analisar_impacto.py`, `python avaliar.py`, `--antes`, `--depois`, `--escopo`, and `--ia`. They produce the English output in this edition.
 
 ## Interpret the report
 
@@ -78,19 +76,19 @@ Exit codes are `0` for a completed run, `1` for an input, execution, or complete
 
 ## Integration and tests
 
-The existing Python entry point `impacto.analisar` returns the structured report. The English edition uses JSON schema version 2 with English fields and status values. For example, `changes[].calls[]` holds the call sites, `graph.unresolved_calls` lists unresolved calls, and `ai.assessments` contains the optional model results. Consumers of the Portuguese schema should update their field mappings before switching.
+The existing Python entry point `impact.analyze` returns the structured report. The English edition uses JSON schema version 2 with English fields and status values. For example, `changes[].calls[]` holds the call sites, `graph.unresolved_calls` lists unresolved calls, and `ai.assessments` contains the optional model results. Consumers of the Portuguese schema should update their field mappings before switching.
 
 ~~~python
-from impacto import analisar
+from impact import analyze
 
-report = analisar(repo="../requests", escopo=["src/requests"])
+report = analyze(repo="../requests", scope=["src/requests"])
 for change in report["changes"]:
     for call in change["calls"]:
         print(call["caller"], call["file"], call["line"], call["compatibility"])
 ~~~
 
 ~~~sh
-python -m unittest discover -s testes -v
+python -m unittest discover -s tests -v
 ~~~
 
-The OpenRouter tests simulate responses and check the English instructions, formatting, and evidence validation. The fixtures come from [Requests](https://github.com/psf/requests). Their original Python files, diffs, and license notices are preserved. See [the L2 results](Results-L2.md) and [fixture notes](casos/README.txt) for details.
+The OpenRouter tests simulate responses and check the English instructions, formatting, and evidence validation. The fixtures come from [Requests](https://github.com/psf/requests). Their original Python files, diffs, and license notices are preserved. See [the L2 results](Results-L2.md) and [fixture notes](cases/README.txt) for details.

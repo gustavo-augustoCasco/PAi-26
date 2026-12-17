@@ -3,9 +3,8 @@ REQUESTS CHANGE IMPACT EVALUATION
 Upstream source
 https://github.com/psf/requests
 
-Each case folder contains two exported source snapshots (antes/ and depois/)
-and the corresponding unified Git diff (alteracao.diff). The paths preserve
-the original demo layout.
+Each case folder contains two exported source snapshots (before/ and after/)
+and the corresponding unified Git diff (change.diff).
 
 CASE 1 — SIMULATED INCOMPATIBLE CALL
 Before  b25c87d7cb8d6a18a37fa12442b5f883f9e41741 (Requests 2.32.5)
@@ -25,5 +24,5 @@ requests/models.py:402. In this historical revision the package is at the
 repository root under requests/.
 
 The expected results and supporting evidence are in
-requests-jeu-evaluation.json. The Requests snapshots and diffs retain
+requests-evaluation.json. The Requests snapshots and diffs retain
 their original source content and license notices.

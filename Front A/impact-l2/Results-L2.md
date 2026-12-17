@@ -32,4 +32,4 @@ That earlier run demonstrated a concrete behavior hypothesis for this change. Th
 
 The graph covers direct calls that can be resolved statically. Built-ins, external code, uncertain object types, and other dynamic cases can appear among unresolved calls. The reference set covers two edits to one function. Wider coverage and the usefulness of AI require evaluation across more changes.
 
-Run `python evaluate.py --save` to refresh the outputs in `resultados/`. Revision IDs and reference checks are bundled with the snapshots.
+Run `python evaluate.py --save` to refresh the outputs in `results/`. Revision IDs and reference checks are bundled with the snapshots.

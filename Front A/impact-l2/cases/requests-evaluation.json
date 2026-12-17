@@ -1,22 +1,22 @@
 {
   "title": "Evaluation dataset for impact analysis on Requests",
   "repository": "https://github.com/psf/requests",
-  "source_archive": "requests-casos-alteracao.zip",
+  "source_archive": "PAi26-Impact-OpenRouter-v2-Full-EN.zip",
   "scope": "The labels cover the direct call from PreparedRequest.prepare_url to requote_uri. Other callers are outside the labeled dataset.",
   "evaluation_method": "Check dependency detection and call compatibility separately. Reporting a dependency in case 2 is correct. Reporting a signature incompatibility in that case is a false alarm. Score dependency-only reports on dependency detection alone.",
   "verification_method": "We inspected the import, call site, and signatures in both revisions, then ran the URL encoding functions in isolation. Generated reports capture the observed prototype output.",
   "cases": [
     {
-      "id": "caso-1-simulado",
+      "id": "case-1-simulated",
       "source": "local_simulation_on_v2.32.5",
       "before_commit": "b25c87d7cb8d6a18a37fa12442b5f883f9e41741",
       "after_commit": "8f5625c86b4afe6c1db319ff0cbe373b9067fde1",
       "source_directory": "src/requests",
       "change": "The local value safe_with_percent became a required keyword-only parameter. The caller still passes only the URL.",
       "input_files": {
-        "before": "caso-1-simulado/antes/",
-        "after": "caso-1-simulado/depois/",
-        "diff": "caso-1-simulado/alteracao.diff"
+        "before": "case-1-simulated/before/",
+        "after": "case-1-simulated/after/",
+        "diff": "case-1-simulated/change.diff"
       },
       "modified_function": {
         "name": "requests.utils.requote_uri",
@@ -55,16 +55,16 @@
       "observed_prototype_output": null
     },
     {
-      "id": "caso-2-historico",
+      "id": "case-2-historical",
       "source": "public_history",
       "before_commit": "bd3cf95e34aa49c8d764c899672048df107e0d70",
       "after_commit": "751b35c346e1cf373fcf4b2f19683ebfbd9dae3d",
       "source_directory": "requests",
       "change": "The function began handling InvalidURL and retrying URL encoding. The signature and call stayed the same.",
       "input_files": {
-        "before": "caso-2-historico/antes/",
-        "after": "caso-2-historico/depois/",
-        "diff": "caso-2-historico/alteracao.diff"
+        "before": "case-2-historical/before/",
+        "after": "case-2-historical/after/",
+        "diff": "case-2-historical/change.diff"
       },
       "modified_function": {
         "name": "requests.utils.requote_uri",
