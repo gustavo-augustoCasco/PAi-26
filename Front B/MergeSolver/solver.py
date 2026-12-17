@@ -5,7 +5,7 @@
 Writes to runs/<NAME>/ (never committed):
     summary.csv     one line per run: the metrics
     results.csv     one line per run and block: who solved it, how it was judged
-    answers.jsonl   the same with the full answers
+    answers.jsonl   the same with the full answers (and the model's own reply, explanation included)
 API answers are kept in runs/cache.jsonl: a stopped run resumes without paying twice.
 """
 from __future__ import annotations
@@ -29,8 +29,9 @@ def run_one(run: grid.Run, examples, model: Model, progress: bool = False) -> li
     for i, ex in enumerate(examples, 1):
         solution = solver.solve(ex, run.model, run.prompt, run.lam)
         rows.append({**asdict(run), "id": ex.id, "repo": ex.repo, "resolution_kind": ex.resolution_kind,
-                     "solved_by": solution.by, "category": classify(solution.text, ex).category,
-                     "answer": solution.text})
+                     "solved_by": solution.by, "rule": solution.rule,
+                     "category": classify(solution.text, ex).category, "cost_usd": solution.cost,
+                     "answer": solution.text, "reply": solution.reply})
         if progress:
             print(f"\r  {i}/{len(examples)} blocks", end="", flush=True)
     if progress:
@@ -44,7 +45,8 @@ def summary_line(run: grid.Run, rows: list[dict]) -> dict:
             "by_sans_ia": sum(r["solved_by"] == "sans_ia" for r in rows),
             "correct": s["correct"], "abstained": s["abstained"],
             "wrong": 1 - s["correct"] - s["abstained"] if s["n"] else 0.0,
-            "precision": s["precision"], "net_score": s["net_score"]}
+            "precision": s["precision"], "net_score": s["net_score"],
+            "cost_usd": round(sum(r["cost_usd"] for r in rows), 4)}
 
 
 def write_csv(path: Path, rows: list[dict], columns: list[str]) -> None:
@@ -76,7 +78,7 @@ def main() -> None:
                          "run again to resume.") from None
 
     write_csv(out / "summary.csv", summary, list(summary[0]))
-    write_csv(out / "results.csv", rows, [c for c in rows[0] if c != "answer"])
+    write_csv(out / "results.csv", rows, [c for c in rows[0] if c not in ("answer", "reply")])
     with open(out / "answers.jsonl", "w", encoding="utf-8") as f:
         for row in rows:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -89,7 +91,7 @@ def main() -> None:
         print(f"{str(s['model']):34} {s['prompt']:11} {s['lam']:>4g} {str(s['sans_ia']):>7} "
               f"{s['correct']:>8.1%} {s['abstained']:>8.1%} {s['wrong']:>6.1%} "
               f"{show(s['precision']):>9} {show(s['net_score']):>7}")
-    print(f"\n{model.calls} API call(s). Details in {out}")
+    print(f"\n{model.calls} API call(s), ${model.cost:.4f}. Details in {out}")
 
 
 if __name__ == "__main__":

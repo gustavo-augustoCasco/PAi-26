@@ -24,6 +24,7 @@ class Example:
     after: list[str]                      # context lines below the conflict
     resolution: list[str] | None = None   # None when unknown (a conflict to resolve for real)
     resolution_kind: str | None = None
+    file: str = ""                        # path of the file in its repository
 
     @property
     def snippet(self) -> str:
@@ -45,7 +46,19 @@ class Example:
         return cls(id=rec["id"], repo=rec.get("repo", ""),
                    before=list(rec["context_before"]), left=list(rec["left"]), base=list(rec["base"]),
                    right=list(rec["right"]), after=list(rec["context_after"]),
-                   resolution=rec.get("resolution"), resolution_kind=rec.get("resolution_kind"))
+                   resolution=rec.get("resolution"), resolution_kind=rec.get("resolution_kind"),
+                   file=rec.get("file", ""))
+
+    @classmethod
+    def from_snippet(cls, id: str, snippet: str, file: str = "", repo: str = "") -> "Example":
+        """A conflict to resolve for real: context + one conflict with diff3 markers, no resolution."""
+        lines = snippet.split("\n")
+        i0 = lines.index(MARK_START)
+        ib = lines.index(MARK_BASE, i0 + 1)
+        isep = lines.index(MARK_SEP, ib + 1)
+        iend = lines.index(MARK_END, isep + 1)
+        return cls(id=id, repo=repo, before=lines[:i0], left=lines[i0 + 1:ib], base=lines[ib + 1:isep],
+                   right=lines[isep + 1:iend], after=lines[iend + 1:], file=file)
 
 
 def repo_names(dataset: Path = DATASET) -> list[str]:

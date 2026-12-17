@@ -4,12 +4,14 @@ Code for the PAi-26 project, split into three work fronts. Each front has its ow
 
 ```
 PAi-26/
-├── Front A/      (reserved, empty for now)
+├── Front A/      Impact analysis: who is affected when a function changes
+│   └── impact-l2/      L2 prototype: call graph + signature check, optional OpenRouter review
 ├── Front B/      LLMs that resolve merge conflicts — see Front B/README.md
 │   ├── OpenRouter/     first iteration: one prompt to an OpenRouter model
 │   ├── MergeSolver/    the solver: rules without AI, then OpenRouter models
 │   └── dataset/        41 358 merge-conflict blocks (JSONL)
-├── Front C/      (reserved, empty for now)
+├── Front C/      Integration: one command routes a repository to Front A or B — see Front C/README.md
+│   └── Integrator/     pai.py: merge conflicts → Front B, uncommitted changes → Front A
 └── .gitignore    keeps .env files (API keys) out of GitHub
 ```
 

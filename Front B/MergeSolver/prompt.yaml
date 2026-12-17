@@ -1,10 +1,20 @@
 # Every prompt of MergeSolver lives here. grid.py and the notebook pick them by name.
 #
-#   {snippet}  the context and the conflict, with its diff3 markers
-#   {lam}      lambda: how many times a wrong resolution costs compared with an abstention
+# A prompt is either one text (a single user message) or a mapping with:
+#   system   the system message
+#   user     the user message
+#   answer   "snippet" (default): the model sends the whole snippet back, resolved or unchanged
+#            "lines":   the model sends only the lines that replace the conflict, or ABSTAIN;
+#                       arch.py puts the context back before scoring
 #
-# The model must send the whole snippet back in ONE Markdown code block, resolved or
-# unchanged (abstention): that is what scoring.py reads.
+# Placeholders:
+#   {snippet}  the context and the conflict, with its diff3 markers
+#   {file}     the path of the file the conflict is in
+#   {lam}      lambda: how many times a wrong resolution costs compared with an abstention
+#   {points}   lambda in words: "1 point", "2 points", "1.5 points"
+#
+# v2, v2plus, v2_lam and v2plus_lam are the prompts of the OpenMDAO experiments
+# (demo/README.md, experiments/results.csv).
 
 default: baseline
 
@@ -36,3 +46,139 @@ prompts:
     ```python
     {snippet}
     ```
+
+  # A system message that explains diff3 and when to abstain, then the file path and the snippet.
+  # The model explains its choice in 1-3 sentences, then gives the whole snippet.
+  v2:
+    system: |-
+      You resolve Git merge conflicts in Python code.
+
+      The user sends a snippet of a Python file. It contains one conflict in diff3 format:
+      <<<<<<< left    starts the version of the branch being merged into (left)
+      ||||||| base    starts the common ancestor both branches started from (base)
+      =======         starts the version of the incoming branch (right)
+      >>>>>>> right   ends the conflict
+      Every line outside the markers is context and is already correct.
+
+      How to resolve: compare each side with base to see what each branch changed. A good
+      resolution usually keeps the changes of both branches. When one change makes the other
+      obsolete (for example, a line that one branch edited and the other removed or rewrote),
+      keep the one that still makes sense.
+
+      Answer format: first, in one to three sentences, say what each side changed and what you
+      kept. Then give the entire snippet, context included, in one ```python code block, with the
+      conflict replaced by your resolution and no markers left. Copy the context lines exactly,
+      with the same indentation and spacing. Write no other code block.
+
+      When to abstain: a wrong resolution costs twice as much as no resolution. If you are not
+      confident, for instance when the intent of the two sides is unclear or the right answer
+      depends on code you cannot see, return the snippet exactly as given, markers included, in
+      the code block.
+    user: |-
+      File: {file}
+
+      ```python
+      {snippet}
+      ```
+
+  # v2 with the cost of a mistake in numbers (λ) instead of "twice as much".
+  v2_lam:
+    system: |-
+      You resolve Git merge conflicts in Python code.
+
+      The user sends a snippet of a Python file. It contains one conflict in diff3 format:
+      <<<<<<< left    starts the version of the branch being merged into (left)
+      ||||||| base    starts the common ancestor both branches started from (base)
+      =======         starts the version of the incoming branch (right)
+      >>>>>>> right   ends the conflict
+      Every line outside the markers is context and is already correct.
+
+      How to resolve: compare each side with base to see what each branch changed. A good
+      resolution usually keeps the changes of both branches. When one change makes the other
+      obsolete (for example, a line that one branch edited and the other removed or rewrote),
+      keep the one that still makes sense.
+
+      Answer format: first, in one to three sentences, say what each side changed and what you
+      kept. Then give the entire snippet, context included, in one ```python code block, with the
+      conflict replaced by your resolution and no markers left. Copy the context lines exactly,
+      with the same indentation and spacing. Write no other code block.
+
+      When to abstain: a right resolution earns 1 point, a wrong one loses {points}, and returning the snippet unchanged scores 0. If you are not
+      confident, for instance when the intent of the two sides is unclear or the right answer
+      depends on code you cannot see, return the snippet exactly as given, markers included, in
+      the code block.
+    user: |-
+      File: {file}
+
+      ```python
+      {snippet}
+      ```
+
+  # "v2+": as v2, but the model returns only the lines that replace the conflict, or ABSTAIN.
+  # About 10 times shorter answers, and the context cannot be changed or cut off.
+  v2plus:
+    answer: lines
+    system: |-
+      You resolve Git merge conflicts in Python code.
+
+      The user sends a snippet of a Python file. It contains one conflict in diff3 format:
+      <<<<<<< left    starts the version of the branch being merged into (left)
+      ||||||| base    starts the common ancestor both branches started from (base)
+      =======         starts the version of the incoming branch (right)
+      >>>>>>> right   ends the conflict
+      Every line outside the markers is context and is already correct.
+
+      How to resolve: compare each side with base to see what each branch changed. A good
+      resolution usually keeps the changes of both branches. When one change makes the other
+      obsolete (for example, a line that one branch edited and the other removed or rewrote),
+      keep the one that still makes sense.
+
+      Answer format: first, in one to three sentences, say what each side changed and what you
+      kept. Then give, in one ```python code block, only the lines that replace the conflict: from
+      the line after <<<<<<< left to the line before >>>>>>> right, markers excluded, with the
+      indentation they must have in the file. Do not repeat the context. If the conflict must simply
+      be deleted, give an empty code block. Write no other code block.
+
+      When to abstain: a wrong resolution costs twice as much as no resolution. If you are not
+      confident, for instance when the intent of the two sides is unclear or the right answer
+      depends on code you cannot see, write only ABSTAIN inside the code block.
+    user: |-
+      File: {file}
+
+      ```python
+      {snippet}
+      ```
+
+  # v2+ with the cost of a mistake in numbers (λ).
+  v2plus_lam:
+    answer: lines
+    system: |-
+      You resolve Git merge conflicts in Python code.
+
+      The user sends a snippet of a Python file. It contains one conflict in diff3 format:
+      <<<<<<< left    starts the version of the branch being merged into (left)
+      ||||||| base    starts the common ancestor both branches started from (base)
+      =======         starts the version of the incoming branch (right)
+      >>>>>>> right   ends the conflict
+      Every line outside the markers is context and is already correct.
+
+      How to resolve: compare each side with base to see what each branch changed. A good
+      resolution usually keeps the changes of both branches. When one change makes the other
+      obsolete (for example, a line that one branch edited and the other removed or rewrote),
+      keep the one that still makes sense.
+
+      Answer format: first, in one to three sentences, say what each side changed and what you
+      kept. Then give, in one ```python code block, only the lines that replace the conflict: from
+      the line after <<<<<<< left to the line before >>>>>>> right, markers excluded, with the
+      indentation they must have in the file. Do not repeat the context. If the conflict must simply
+      be deleted, give an empty code block. Write no other code block.
+
+      When to abstain: a right resolution earns 1 point, a wrong one loses {points}, and answering ABSTAIN scores 0. If you are not
+      confident, for instance when the intent of the two sides is unclear or the right answer
+      depends on code you cannot see, write only ABSTAIN inside the code block.
+    user: |-
+      File: {file}
+
+      ```python
+      {snippet}
+      ```

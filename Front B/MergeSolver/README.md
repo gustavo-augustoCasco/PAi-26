@@ -18,6 +18,7 @@ the resolution the developer actually committed. The conflicts come from
 | `data.py` | Reads the blocks of the dataset |
 | `scoring.py` | The automatic checks, the categories, the metrics |
 | `demo.ipynb` | The same pipeline step by step, on two conflicts of one repository |
+| `demo/`, `experiments/` | The OpenMDAO experiments of 15/12/2026 (3 models × prompts × λ): results and reports |
 | `tests/` | `python -m pytest tests -q` |
 
 ## A run
@@ -72,32 +73,37 @@ model's price and start with `SAMPLE`.
 
 ## Sans IA
 
-Three rules, comparing the versions without indentation, repeated spaces or blank lines.
-Measured on 17/12/2026 on the 41 358 blocks:
+Four rules, tried in this order; `same` and `one_side` compare the versions without indentation,
+repeated spaces or blank lines.
 
-| Rule | When | Answer | Blocks | Correct |
-| --- | --- | --- | ---: | ---: |
-| `same` | both sides made the same change | that change | 526 | 96.4 % |
-| `one_side` | one side left the base as it was | the other side | 1 523 | 86.1 % |
-| `merge` | the sides changed different lines | both changes | 6 151 | 61.9 % |
+| Rule | When | Answer | On by default |
+| --- | --- | --- | :---: |
+| `same` | both sides made the same change | that change | yes |
+| `one_side` | one side left the base as it was | the other side | yes |
+| `words` | the sides changed different words | both changes, merged word by word | yes |
+| `lines` | the sides changed different lines | both changes, merged line by line | no |
 
-`same` and `one_side` are on: together they resolve 5 % of the blocks for free, with a net score of
-+0.033 (abstaining everywhere scores 0). `merge` is off: with λ = 2 a rule must be right more than
-2 times out of 3 to help, and it is not. `SansIA(rules=SansIA.RULES)` turns it on.
-
-For comparison, always keeping the left side is correct on 32.8 % of the blocks but scores −1.02
-(measured on 15/12/2026).
+Measured on 17/12/2026 on the 41 358 blocks: `same` is right 96.4 % of the time (526 blocks),
+`one_side` 86.1 % (1 523 blocks); `lines` only 61.9 % (6 151 blocks), below the 2 in 3 a rule needs
+to help when λ = 2. On OpenMDAO, `words` resolved 42 of 200 blocks
+([demo/openmdao/word_merge_cases.md](demo/openmdao/word_merge_cases.md) reviews each one it got "wrong").
+`SansIA(rules=...)` picks the rules.
 
 ## Prompts
 
-`prompt.yaml` holds every prompt; `{snippet}` is replaced by the conflict with its context and
-`{lam}` by λ. To try a new prompt, add it there and put its name in `PROMPTS`.
+`prompt.yaml` holds every prompt. A prompt is one text (a user message) or a `system` + `user`
+pair; `answer: lines` means the model returns only the lines that replace the conflict (or
+`ABSTAIN`), and `arch.py` puts the context back before scoring. Placeholders: `{snippet}`,
+`{file}`, `{lam}`, `{points}`. To try a new prompt, add it there and put its name in `PROMPTS`.
 
 | Name | What it is |
 | --- | --- |
 | `baseline` | The prompt the dataset was built with (default) |
 | `cost_aware` | Baseline + the score rule (+1, −λ, 0), so the model can decide when to abstain |
 | `short` | The shortest instruction that still gives a readable answer |
+| `v2` | System message explaining diff3 and when to abstain ("a mistake costs twice as much"); the model explains, then gives the snippet |
+| `v2plus` | As v2, but the model returns only the replacement lines, or `ABSTAIN`: about 10× shorter answers. Best precision on OpenMDAO |
+| `v2_lam`, `v2plus_lam` | As v2 / v2plus, with the cost of a mistake in numbers (λ) |
 
 ## How answers are judged
 

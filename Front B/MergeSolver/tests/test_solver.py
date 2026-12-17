@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import arch
 import grid
 import solver
-from arch import Model, SansIA, Solver, build_prompt, fenced, merge_lines
+from arch import Model, SansIA, Solver, as_snippet, build_prompt, fenced, merge_lines, merge_words
 from data import Example, load_blocks
 from scoring import classify, summarize
 
@@ -43,7 +43,7 @@ def example(left=LEFT, base=BASE, right=RIGHT, resolution=RESOLUTION):
         "id": "demo/invoices:0", "repo": "demo/invoices", "resolution_kind": "other",
         "context_before": BEFORE.split("\n"), "left": left.split("\n"), "base": base.split("\n"),
         "right": right.split("\n"), "context_after": AFTER.split("\n"),
-        "resolution": resolution.split("\n")})
+        "resolution": resolution.split("\n"), "file": "invoices.py"})
 
 
 EX = example()
@@ -119,21 +119,32 @@ def test_sans_ia_rules():
         SansIA(rules=("magic",))
 
 
-def test_merge_rule_is_opt_in():
+def test_word_and_line_merges():
     base = "a = 1\nb = 2\nc = 3"
     ex = example(left=base.replace("a = 1", "a = 10"), base=base, right=base.replace("c = 3", "c = 30"))
-    assert SansIA().rule(ex) is None
-    assert SansIA(SansIA.RULES).rule(ex) == ("merge", ["a = 10", "b = 2", "c = 30"])
-    assert merge_lines(["a", "b"], ["x", "b"], ["y", "b"]) is None          # same line changed twice
+    assert SansIA().rule(ex) == ("words", ["a = 10", "b = 2", "c = 30"])
+    assert SansIA(("same", "one_side", "lines")).rule(ex) == ("lines", ["a = 10", "b = 2", "c = 30"])
+    assert SansIA(("same", "one_side")).rule(ex) is None
+    # different words of the same line: only the word merge resolves it
+    assert merge_words(["f(a, b)"], ["f(x, b)"], ["f(a, y)"]) == ["f(x, y)"]
+    assert merge_lines(["f(a, b)"], ["f(x, b)"], ["f(a, y)"]) is None
+    assert merge_words(["t = 1e-4"], ["t = 1e-3"], ["t = 2e-4"]) is None    # a number is one word
+    assert merge_words(["f(a, b)"], ["f(x, b)"], ["f(y, b)"]) is None       # same word changed twice
     assert merge_lines(["a"], ["a", "x"], ["a", "y"]) is None               # two insertions, same place
 
 
 # ------------------------------------------------------------------ prompts
 
+def user(name, ex=EX, lam=2.0):
+    return build_prompt(name, ex, lam)[-1]["content"]
+
+
 def test_prompts_come_from_prompt_yaml():
-    assert arch.DEFAULT_PROMPT == "baseline" and {"baseline", "cost_aware", "short"} <= set(arch.PROMPTS)
-    # the baseline is word for word the prompt the dataset was built with
-    assert build_prompt("baseline", EX, 2.0) == (
+    assert arch.DEFAULT_PROMPT == "baseline"
+    assert set(arch.PROMPTS) == {"baseline", "cost_aware", "short", "v2", "v2_lam", "v2plus", "v2plus_lam"}
+    # the baseline is word for word the prompt the dataset was built with, in one user message
+    assert len(build_prompt("baseline", EX, 2.0)) == 1
+    assert user("baseline") == (
         "You are a merge conflict resolution expert. Below is a code snippet with "
         "surrounding context that contains a merge conflict. Return the entire "
         "snippet, including all context, in a single Markdown code block. Do not "
@@ -142,13 +153,31 @@ def test_prompts_come_from_prompt_yaml():
         "the conflict, or if the intent is ambiguous, return the snippet "
         "unchanged, with the conflict.\n\nHere is the code snippet:"
         f"\n```python\n{EX.snippet}\n```")
-    assert "-3.5 if" in build_prompt("cost_aware", EX, 3.5)
-    for name in arch.PROMPTS:
-        assert arch.PROMPTS[name].count("{snippet}") == 1
+    assert "-3.5 if" in user("cost_aware", lam=3.5)
+    for name, spec in arch.PROMPTS.items():
+        assert spec["user"].count("{snippet}") == 1
     tricky = example(left="    discount = '{lam} {snippet}'")                 # braces in the code
-    assert "'{lam} {snippet}'" in build_prompt("cost_aware", tricky, 2.0)
+    assert "'{lam} {snippet}'" in user("cost_aware", tricky)
+    # v2 family: system message + file path and snippet; the _lam wordings state the cost in numbers
+    system, message = build_prompt("v2plus", EX, 2.0)
+    assert system["role"] == "system" and "ABSTAIN" in system["content"]
+    assert message["content"] == f"File: invoices.py\n\n```python\n{EX.snippet}\n```"
+    assert "twice as much" in system["content"]
+    lam1 = build_prompt("v2_lam", EX, 1.0)[0]["content"]
+    assert "loses 1 point, and returning the snippet unchanged scores 0." in lam1
+    assert "loses 1.5 points" in build_prompt("v2plus_lam", EX, 1.5)[0]["content"]
     with pytest.raises(ValueError, match="unknown prompt"):
         build_prompt("nope", EX, 2.0)
+
+
+def test_lines_answers_get_their_context_back():
+    assert category(as_snippet("Both discounts add up.\n" + fenced(RESOLUTION), EX, "v2plus")) == "text_identical"
+    assert category(as_snippet(fenced("ABSTAIN"), EX, "v2plus")) == "conflict_kept"
+    assert category(as_snippet("ABSTAIN", EX, "v2plus")) == "conflict_kept"
+    assert category(as_snippet("no code", EX, "v2plus")) == "invalid"
+    assert as_snippet("anything", EX, "baseline") == "anything"           # snippet prompts: unchanged
+    real = Example.from_snippet("f.py#1", EX.snippet, file="f.py")
+    assert (real.left, real.base, real.right, real.resolution) == (EX.left, EX.base, EX.right, None)
 
 
 # ------------------------------------------------------------------ model
@@ -161,7 +190,7 @@ def fake_openrouter(monkeypatch):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            calls.append((self.headers.get("Authorization"), body["model"], body["messages"][0]["content"]))
+            calls.append((self.headers.get("Authorization"), body["model"], body["messages"]))
             status = statuses.pop(0) if statuses else 200
             if status != 200:
                 self.send_response(status)
@@ -169,7 +198,8 @@ def fake_openrouter(monkeypatch):
                 self.send_header("Location", "http://127.0.0.1:9/elsewhere")
                 self.end_headers()
                 return
-            data = json.dumps({"choices": [{"message": {"content": answer(RESOLUTION)}}]}).encode()
+            data = json.dumps({"choices": [{"message": {"content": answer(RESOLUTION)}}],
+                               "usage": {"cost": 0.25}}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
@@ -194,13 +224,15 @@ def test_model_retries_and_caches(tmp_path, fake_openrouter):
     statuses.append(429)                                   # first call: rate limited
     cache = tmp_path / "cache.jsonl"
     model = Model(cache=cache, requests_per_minute=0, url=url, key="sk-or-v1-test")
-    assert category(model.solve(EX, "some/model")) == "text_identical" and len(calls) == 2
+    reply = model.solve(EX, "some/model")
+    assert category(reply.text) == "text_identical" and reply.cost == 0.25 and len(calls) == 2
     assert calls[1] == ("Bearer sk-or-v1-test", "some/model", build_prompt("baseline", EX, 2.0))
     again = Model(cache=cache, requests_per_minute=0, url=url, key="sk-or-v1-test")
-    assert again.solve(EX, "some/model") == answer(RESOLUTION) and len(calls) == 2    # from the cache
+    cached = again.solve(EX, "some/model")
+    assert cached.text == answer(RESOLUTION) and cached.cost == 0 and len(calls) == 2   # from the cache
     again.solve(EX, "some/model", prompt="short")                                     # another prompt: asked
     again.solve(EX, "other/model")                                                    # another model: asked
-    assert len(calls) == 4 and again.calls == 2
+    assert len(calls) == 4 and again.calls == 2 and again.cost == 0.5
     assert "sk-or-v1-test" not in cache.read_text() and "sk-or-v1-test" not in repr(vars(again)["_cache"])
 
 
@@ -237,14 +269,15 @@ class FakeModel:
 
     def solve(self, ex, model, prompt, lam):
         self.asked.append((ex.id, model, prompt, lam))
-        return answer(RESOLUTION)
+        return arch.Reply(answer(RESOLUTION), 0.1)
 
 
 def test_solver_asks_the_model_only_when_needed():
     easy, model = example(right=BASE, resolution=LEFT), FakeModel()
     both = Solver(SansIA(), model)
     assert both.solve(easy, "some/model").by == "sans_ia" and not model.asked
-    assert both.solve(EX, "some/model", "short", 3.0).by == "model"
+    solved = both.solve(EX, "some/model", "short", 3.0)
+    assert solved.by == "model" and solved.cost == 0.1 and solved.reply == answer(RESOLUTION)
     assert model.asked == [(EX.id, "some/model", "short", 3.0)]
     assert Solver(None, model).solve(easy, "some/model").by == "model"     # model alone
     kept = Solver(SansIA(), None).solve(EX)                                # no model: abstain

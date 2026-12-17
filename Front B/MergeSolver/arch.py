@@ -10,6 +10,7 @@ import difflib
 import hashlib
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -36,9 +37,9 @@ def fenced(snippet: str) -> str:
 # --------------------------------------------------------------------------
 
 def _edits(base: list[str], side: list[str]) -> list[tuple[int, int, list[str]]]:
-    """What one side did to the base: (start, end, new lines) for each changed range."""
+    """What one side did to the base: (start, end, new items) for each changed range."""
     ops = difflib.SequenceMatcher(None, base, side, autojunk=False).get_opcodes()
-    return [(i1, i2, side[j1:j2]) for tag, i1, i2, j1, j2 in ops if tag != "equal"]
+    return [(i1, i2, list(side[j1:j2])) for tag, i1, i2, j1, j2 in ops if tag != "equal"]
 
 
 def merge_lines(base: list[str], left: list[str], right: list[str]) -> list[str] | None:
@@ -53,6 +54,31 @@ def merge_lines(base: list[str], left: list[str], right: list[str]) -> list[str]
     return out + base[pos:]
 
 
+# Numbers (1e-4, 0x1F as one token), words, runs of spaces/newlines, single punctuation
+# characters: joining the tokens gives the text back exactly. A number is one token so that
+# 1e-4 -> 1e-3 on one side and 1e-4 -> 2e-4 on the other is a conflict, not a made-up 2e-3.
+_TOKEN = re.compile(r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\w*|\w+|\s+|[^\w\s]")
+
+
+def merge_words(base: list[str], left: list[str], right: list[str]) -> list[str] | None:
+    """Three-way merge, word by word. None when both sides touch the same or adjacent words."""
+    tb = _TOKEN.findall("\n".join(base))
+    changes = sorted(
+        [(a, b, new, "left") for a, b, new in _edits(tb, _TOKEN.findall("\n".join(left)))]
+        + [(a, b, new, "right") for a, b, new in _edits(tb, _TOKEN.findall("\n".join(right)))],
+        key=lambda c: (c[0], c[1]))
+    out, pos, last = [], 0, None
+    for start, end, new, side in changes:
+        if last is not None and start <= last[1]:              # touches the previous change
+            if (start, end, new) == last[:3]:
+                continue                                       # both sides made the same change
+            if side != last[3]:
+                return None                                    # a real conflict at word level
+        out += tb[pos:start] + new
+        pos, last = end, (start, end, new, side)
+    return "".join(out + tb[pos:]).split("\n")
+
+
 def _plain(lines: list[str]) -> list[str]:
     """Lines without indentation, repeated spaces or blank lines, to compare versions."""
     return [" ".join(line.split()) for line in lines if line.strip()]
@@ -63,16 +89,18 @@ class SansIA:
 
         same        both sides made the same change       -> that change (left's spacing)
         one_side    one side left the base as it was      -> the other side
-        merge       the sides changed different lines     -> both changes
+        words       the sides changed different words     -> both changes (word-level merge)
+        lines       the sides changed different lines     -> both changes (line-level merge)
 
-    Versions are compared ignoring indentation, repeated spaces and blank
-    lines. `rules` picks which rules apply; anything else is left to the model.
-    "merge" is off by default: it is wrong too often (figures in the README).
+    same and one_side compare the versions ignoring indentation, repeated spaces
+    and blank lines. `rules` picks which rules apply, tried in that order;
+    anything else is left to the model. Figures for each rule in the README.
     """
 
-    RULES = ("same", "one_side", "merge")
+    RULES = ("same", "one_side", "words", "lines")
+    DEFAULT = ("same", "one_side", "words")
 
-    def __init__(self, rules=("same", "one_side")):
+    def __init__(self, rules=DEFAULT):
         unknown = set(rules) - set(self.RULES)
         if unknown:
             raise ValueError(f"unknown rules {sorted(unknown)}: choose among {self.RULES}")
@@ -81,18 +109,21 @@ class SansIA:
     def rule(self, ex) -> tuple[str, list[str]] | None:
         """(rule name, lines replacing the conflict), or None when no rule applies."""
         left, base, right = _plain(ex.left), _plain(ex.base), _plain(ex.right)
-        found = None
-        if left == right:
-            found = "same", ex.left
-        elif left == base:
-            found = "one_side", ex.right
-        elif right == base:
-            found = "one_side", ex.left
-        else:
+        if "same" in self.rules and left == right:
+            return "same", ex.left
+        if "one_side" in self.rules and left == base:
+            return "one_side", ex.right
+        if "one_side" in self.rules and right == base:
+            return "one_side", ex.left
+        if "words" in self.rules:
+            merged = merge_words(ex.base, ex.left, ex.right)
+            if merged is not None:
+                return "words", merged
+        if "lines" in self.rules:
             merged = merge_lines(ex.base, ex.left, ex.right)
             if merged is not None:
-                found = "merge", merged
-        return found if found and found[0] in self.rules else None
+                return "lines", merged
+        return None
 
     def solve(self, ex) -> str | None:
         """The answer (snippet in a code block), or None when no rule applies."""
@@ -104,20 +135,62 @@ class SansIA:
 # Model
 # --------------------------------------------------------------------------
 
-def load_prompts() -> tuple[dict[str, str], str]:
-    """(prompts by name, name of the default one) from prompt.yaml."""
+ABSTAIN = "ABSTAIN"     # what a prompt with `answer: lines` returns to abstain
+
+
+def load_prompts() -> tuple[dict[str, dict], str]:
+    """(prompts by name, name of the default one) from prompt.yaml.
+
+    Each prompt comes back as {"system": str | None, "user": str, "answer": "snippet" | "lines"}.
+    """
     spec = yaml.safe_load(PROMPT_FILE.read_text(encoding="utf-8"))
-    return spec["prompts"], spec["default"]
+    prompts = {}
+    for name, value in spec["prompts"].items():
+        value = {"user": value} if isinstance(value, str) else dict(value)
+        prompts[name] = {"system": value.get("system"), "user": value["user"],
+                         "answer": value.get("answer", "snippet")}
+        if prompts[name]["answer"] not in ("snippet", "lines"):
+            raise ValueError(f"prompt.yaml, {name}: answer must be snippet or lines")
+    if spec["default"] not in prompts:
+        raise ValueError(f"prompt.yaml: default prompt {spec['default']!r} is not defined")
+    return prompts, spec["default"]
 
 
 PROMPTS, DEFAULT_PROMPT = load_prompts()
 
 
-def build_prompt(name: str, ex, lam: float) -> str:
+def _fill(template: str, ex, lam: float) -> str:
+    points = f"{lam:g} point" + ("" if lam == 1 else "s")
+    text = template.replace("{lam}", f"{lam:g}").replace("{points}", points).replace("{file}", ex.file)
+    return text.replace("{snippet}", ex.snippet)     # last, so braces in the code are never placeholders
+
+
+def build_prompt(name: str, ex, lam: float) -> list[dict]:
+    """The chat messages the model receives for this block."""
     if name not in PROMPTS:
         raise ValueError(f"unknown prompt {name!r}: prompt.yaml has {', '.join(PROMPTS)}")
-    # {snippet} last, so that braces in the code are never read as placeholders
-    return PROMPTS[name].replace("{lam}", f"{lam:g}").replace("{snippet}", ex.snippet)
+    spec = PROMPTS[name]
+    messages = [{"role": "system", "content": _fill(spec["system"], ex, lam)}] if spec["system"] else []
+    return messages + [{"role": "user", "content": _fill(spec["user"], ex, lam)}]
+
+
+def as_snippet(text: str, ex, prompt: str) -> str:
+    """The answer as a whole snippet in a code block, the form scoring.classify() reads.
+
+    Only prompts with `answer: lines` need it: their code block holds the resolution alone
+    (or ABSTAIN), so the context is put back. Any other answer is returned as it is.
+    """
+    from scoring import code_block
+    if PROMPTS[prompt]["answer"] != "lines":
+        return text
+    block = code_block(text)
+    if block is None and text.strip().strip("`").strip() == ABSTAIN:
+        block = ABSTAIN                                    # the bare word, without a code block
+    if block is None:
+        return text                                        # no code block: judged invalid
+    if block.strip() == ABSTAIN:
+        return fenced(ex.snippet)                          # abstention = conflict unchanged
+    return fenced(ex.resolved(block.split("\n") if block.strip() else []))
 
 
 def load_key() -> str:
@@ -137,6 +210,12 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, *args, **kwargs):
         return None
+
+
+@dataclass
+class Reply:
+    text: str             # the model's answer, as sent
+    cost: float = 0.0     # in $, as reported by OpenRouter (0 when it came from the cache)
 
 
 class Model:
@@ -159,6 +238,7 @@ class Model:
         self._opener = urllib.request.build_opener(_NoRedirect)
         self._last_call = 0.0
         self.calls = 0                     # requests really sent (cache hits not counted)
+        self.cost = 0.0                    # $ spent by this instance
         self.cache_path = Path(cache) if cache else None
         self._cache: dict[str, str] = {}
         if self.cache_path and self.cache_path.exists():
@@ -167,26 +247,29 @@ class Model:
                     rec = json.loads(line)
                     self._cache[rec["key"]] = rec["text"]
 
-    def solve(self, ex, model: str, prompt: str = DEFAULT_PROMPT, lam: float = 2.0) -> str:
-        """The model's raw answer for this block."""
+    def solve(self, ex, model: str, prompt: str = DEFAULT_PROMPT, lam: float = 2.0) -> Reply:
+        """The model's answer for this block, as sent (see as_snippet to score it)."""
         return self.ask(model, build_prompt(prompt, ex, lam))
 
-    def ask(self, model: str, text: str) -> str:
-        cache_key = hashlib.sha256(json.dumps([model, text, self.max_tokens]).encode("utf-8")).hexdigest()
-        if cache_key not in self._cache:
-            self._cache[cache_key] = self._call(model, text)
-            if self.cache_path:
-                self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-                with open(self.cache_path, "a", encoding="utf-8") as f:
-                    f.write(json.dumps({"key": cache_key, "model": model,
-                                        "text": self._cache[cache_key]}, ensure_ascii=False) + "\n")
-        return self._cache[cache_key]
+    def ask(self, model: str, messages: list[dict]) -> Reply:
+        cache_key = hashlib.sha256(json.dumps([model, messages, self.max_tokens]).encode("utf-8")).hexdigest()
+        if cache_key in self._cache:
+            return Reply(self._cache[cache_key])
+        text, cost = self._call(model, messages)
+        self._cache[cache_key] = text
+        self.cost += cost
+        if self.cache_path:
+            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.cache_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"key": cache_key, "model": model, "text": text, "cost": cost},
+                                   ensure_ascii=False) + "\n")
+        return Reply(text, cost)
 
-    def _call(self, model: str, text: str) -> str:
+    def _call(self, model: str, messages: list[dict]) -> tuple[str, float]:
         if self._key is None:
             self._key = load_key()
-        body = json.dumps({"model": model, "messages": [{"role": "user", "content": text}],
-                           "max_tokens": self.max_tokens, "temperature": 0.0}).encode("utf-8")
+        body = json.dumps({"model": model, "messages": messages, "max_tokens": self.max_tokens,
+                           "temperature": 0.0, "usage": {"include": True}}).encode("utf-8")
         headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}",
                    "X-Title": "PAi-26 MergeSolver"}     # names the app on OpenRouter's activity page
         for attempt in range(self.max_retries + 1):
@@ -207,7 +290,7 @@ class Model:
                 pause = exc.headers.get("Retry-After") or ""
                 time.sleep(float(pause) if pause.replace(".", "", 1).isdigit() else min(60.0, 2.0 ** attempt))
                 continue
-            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError) as exc:
                 if last:
                     raise RuntimeError(f"OpenRouter unreachable: {exc}") from None
                 time.sleep(min(60.0, 2.0 ** attempt))
@@ -220,7 +303,8 @@ class Model:
                     raise RuntimeError(f"OpenRouter error {code}: {json.dumps(data)[:300]}")
                 time.sleep(min(60.0, 2.0 ** attempt))
                 continue
-            return data["choices"][0]["message"].get("content") or ""
+            cost = float((data.get("usage") or {}).get("cost") or 0)
+            return data["choices"][0]["message"].get("content") or "", cost
         raise AssertionError("unreachable")
 
 
@@ -230,8 +314,11 @@ class Model:
 
 @dataclass
 class Solution:
-    text: str      # the answer: the snippet in a code block, resolved or unchanged
-    by: str        # "sans_ia", "model" or "nobody" (conflict returned unchanged)
+    text: str          # the answer as a snippet in a code block, resolved or unchanged (scorable)
+    by: str            # "sans_ia", "model" or "nobody" (conflict returned unchanged)
+    rule: str = ""     # the SansIA rule that resolved it
+    reply: str = ""    # the model's answer as sent (with its explanation, for v2 and v2+)
+    cost: float = 0.0  # $ paid for this block
 
 
 class Solver:
@@ -247,9 +334,10 @@ class Solver:
     def solve(self, ex, model: str | None = None, prompt: str = DEFAULT_PROMPT, lam: float = 2.0) -> Solution:
         """model: an OpenRouter model ID, or None to stop after SansIA."""
         if self.sans_ia:
-            text = self.sans_ia.solve(ex)
-            if text is not None:
-                return Solution(text, "sans_ia")
+            found = self.sans_ia.rule(ex)
+            if found is not None:
+                return Solution(fenced(ex.resolved(found[1])), "sans_ia", rule=found[0])
         if self.model and model:
-            return Solution(self.model.solve(ex, model, prompt, lam), "model")
+            reply = self.model.solve(ex, model, prompt, lam)
+            return Solution(as_snippet(reply.text, ex, prompt), "model", reply=reply.text, cost=reply.cost)
         return Solution(fenced(ex.snippet), "nobody")

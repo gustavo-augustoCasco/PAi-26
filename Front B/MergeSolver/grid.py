@@ -23,9 +23,9 @@ MODELS = [
     # None,                      # no model: free, abstains on what SansIA cannot resolve
 ]
 
-PROMPTS = ["baseline"]           # names from prompt.yaml: baseline, cost_aware, short
+PROMPTS = ["baseline"]           # names from prompt.yaml: baseline, cost_aware, short, v2, v2_lam, v2plus, v2plus_lam
 
-LAMBDAS = [2.0]                  # cost of a wrong answer in the net score ({lam} in a prompt)
+LAMBDAS = [2.0]                  # cost of a wrong answer in the net score ({lam} / {points} in a prompt)
 
 SANS_IA = [True]                 # True: rules first, model on the rest. False: model alone
 
