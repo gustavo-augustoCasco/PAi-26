@@ -17,13 +17,13 @@ on:
         type: boolean
         default: true
       max_usd:
-        description: "Hard cap in $ for this run (at most grid.MAX_USD, 15)"
+        description: "Lower hard cap in $ for this run (empty: grid.MAX_USD)"
         type: string
-        default: "15"
+        default: ""
       max_calls:
-        description: "Hard cap on API calls, retries included (at most grid.MAX_CALLS, 25000)"
+        description: "Lower cap on API calls, retries included (empty: grid.MAX_CALLS)"
         type: string
-        default: "25000"
+        default: ""
 
 permissions:
   contents: read
@@ -77,7 +77,10 @@ jobs:
             echo "::error::The repository secret LLM_API_KEY is missing (Settings > Secrets and variables > Actions)."
             exit 1
           fi
-          python solver.py --max-usd "$MAX_USD" --max-calls "$MAX_CALLS"
+          args=()
+          if [ -n "$MAX_USD" ]; then args+=(--max-usd "$MAX_USD"); fi
+          if [ -n "$MAX_CALLS" ]; then args+=(--max-calls "$MAX_CALLS"); fi
+          python solver.py "${args[@]}"
 
       - name: Save answer cache
         if: ${{ always() && !inputs.dry_run }}

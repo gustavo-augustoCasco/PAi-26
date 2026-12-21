@@ -387,3 +387,41 @@ def test_a_grid_stopped_by_the_budget_keeps_what_it_got(fake_openrouter, monkeyp
     line = solver.summary_line(runs[0], [r for r in rows if r["model"] == runs[0].model
                                          and r["prompt"] == runs[0].prompt and r["lam"] == runs[0].lam])
     assert line["not_run"] + line["blocks"] == 1
+
+
+def _row(model, bid, category, code="", cost=0.01, by="model", lam=2.0):
+    return {"model": model, "prompt": "v2plus", "lam": lam, "sans_ia": True, "id": bid,
+            "solved_by": by, "category": category, "cost_usd": cost,
+            "answer": fenced(code) if code else ""}
+
+
+def test_cascade_policies_from_paid_answers():
+    import cascade
+    good, bad = "x = 1\n", "x = 2\n"
+    rows = [
+        # block 1: A right, B right (same code, other spacing), C wrong
+        _row("a", 1, "text_identical", good), _row("b", 1, "normalized_identical", "x  =  1\n"),
+        _row("c", 1, "different", bad),
+        # block 2: A abstains, B wrong, C right
+        _row("a", 2, "conflict_kept", "keep"), _row("b", 2, "different", bad), _row("c", 2, "text_identical", good),
+        # block 3: solved by Sans IA for everyone, costs nothing
+        *[_row(m, 3, "text_identical", good, cost=0.0, by="sans_ia") for m in "abc"],
+    ]
+    lines = {l["policy"]: l for l in cascade.analyze(rows)}
+    assert lines["a"]["correct"] == pytest.approx(2 / 3) and lines["a"]["abstained"] == pytest.approx(1 / 3)
+    # A > C: C is asked only on block 2, where A abstained
+    assert lines["a > c"]["correct"] == 1.0 and lines["a > c"]["cost_usd"] == pytest.approx(0.03)
+    # A + B agree on block 1 only (spacing ignored); block 2 abstains
+    assert lines["a + b"]["correct"] == pytest.approx(2 / 3) and lines["a + b"]["wrong"] == 0
+    # A + B > C: disagree on block 2, so C answers it
+    assert lines["a + b > c"]["correct"] == 1.0
+    # 2 of 3 on block 2: B and C disagree, A abstains: no majority, abstain
+    assert lines["2 of 3"]["correct"] == pytest.approx(2 / 3) and lines["2 of 3"]["wrong"] == 0
+    assert lines["a"]["net_score"] == pytest.approx(2 / 3)
+
+
+def test_cascade_skips_blocks_a_model_did_not_answer():
+    import cascade
+    rows = [_row("a", 1, "text_identical", "x = 1\n"), _row("b", 1, "not_run"),
+            _row("a", 2, "text_identical", "x = 1\n"), _row("b", 2, "text_identical", "x = 1\n")]
+    assert {l["blocks"] for l in cascade.analyze(rows)} == {1}

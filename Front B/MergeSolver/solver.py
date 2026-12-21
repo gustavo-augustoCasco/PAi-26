@@ -17,6 +17,8 @@ Writes to runs/<NAME>/ (never committed):
     results.csv     one line per run and block: who solved it, how it was judged
     answers.jsonl   the same with the full answers (and the model's own reply, explanation included)
     status.json     spent, calls, whether the run is complete, errors per model
+    cascade.csv     combinations of models (fallback, agreement, escalation, vote) scored from
+                    the same answers, at no extra cost (cascade.py)
     summary.md      the main tables, readable on a phone (also shown on the GitHub Actions run page)
 API answers are kept in runs/cache.jsonl: a stopped run resumes without paying twice.
 """
@@ -31,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 
+import cascade
 import grid
 from arch import PROMPTS, Model, SansIA, as_snippet, build_prompt, fenced, load_key
 from budget import Budget, BudgetExceeded, approx_tokens, fetch_catalog, key_limit_remaining
@@ -150,19 +153,20 @@ def score(runs: list[grid.Run], examples, model: Model) -> list[dict]:
     for run in runs:
         for ex, rule_found in zip(examples, rules):
             found = rule_found if run.sans_ia else None
-            reply = ""
+            reply, paid = "", 0.0
             if found is not None:
                 by, rule, answer = "sans_ia", found[0], fenced(ex.resolved(found[1]))
             elif run.model is None:
                 by, rule, answer = "nobody", "", fenced(ex.snippet)
             else:
-                reply = model.cached(run.model, build_prompt(run.prompt, ex, run.lam))
+                messages = build_prompt(run.prompt, ex, run.lam)
+                reply, paid = model.cached(run.model, messages), model.paid(run.model, messages)
                 by, rule = ("model", "") if reply is not None else ("not_run", "")
                 answer = as_snippet(reply, ex, run.prompt) if reply is not None else ""
                 reply = reply or ""
             category = classify(answer, ex).category if by != "not_run" else "not_run"
             rows.append({**asdict(run), "id": ex.id, "repo": ex.repo, "resolution_kind": ex.resolution_kind,
-                         "solved_by": by, "rule": rule, "category": category,
+                         "solved_by": by, "rule": rule, "category": category, "cost_usd": paid,
                          "answer": answer, "reply": reply})
     return rows
 
@@ -174,7 +178,8 @@ def summary_line(run: grid.Run, rows: list[dict]) -> dict:
             "by_sans_ia": sum(r["solved_by"] == "sans_ia" for r in scored),
             "correct": s["correct"], "abstained": s["abstained"],
             "wrong": 1 - s["correct"] - s["abstained"] if s["n"] else 0.0,
-            "precision": s["precision"], "net_score": s["net_score"]}
+            "precision": s["precision"], "net_score": s["net_score"],
+            "cost_usd": round(sum(r.get("cost_usd", 0.0) for r in scored), 6)}
 
 
 # --------------------------------------------------------------------------
@@ -327,7 +332,12 @@ def main(argv=None) -> int:
         for row in rows:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
     (out / "status.json").write_text(json.dumps(status, indent=2))
-    (out / "summary.md").write_text(markdown(status, estimate_rows, summary), encoding="utf-8")
+    combos = cascade.analyze(rows)
+    cascade.write(combos, out)
+    report = markdown(status, estimate_rows, summary)
+    if combos:
+        report += "\n" + cascade.markdown(combos)
+    (out / "summary.md").write_text(report, encoding="utf-8")
     print(f"\n${model.budget.spent:.4f} spent in {model.budget.calls} call(s); "
           f"{'complete' if status['complete'] else f'{not_run} run x block results missing'}. Details in {out}")
     return 0 if status["complete"] else 1

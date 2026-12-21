@@ -258,13 +258,15 @@ class Model:
         self.cost = 0.0                    # $ spent by this instance
         self.cache_path = Path(cache) if cache else None
         self._cache: dict[str, str] = {}
+        self._paid: dict[str, float] = {}  # $ paid for each cached answer
         self.cache_paid = 0.0              # $ paid for the answers in the cache, over every run
         if self.cache_path and self.cache_path.exists():
             for line in self.cache_path.read_text(encoding="utf-8").splitlines():
                 if line.strip():
                     rec = json.loads(line)
                     self._cache[rec["key"]] = rec["text"]
-                    self.cache_paid += float(rec.get("cost") or 0)
+                    self._paid[rec["key"]] = float(rec.get("cost") or 0)
+                    self.cache_paid += self._paid[rec["key"]]
 
     def solve(self, ex, model: str, prompt: str = DEFAULT_PROMPT, lam: float = 2.0) -> Reply:
         """The model's answer for this block, as sent (see as_snippet to score it)."""
@@ -277,6 +279,10 @@ class Model:
     def cached(self, model: str, messages: list[dict]) -> str | None:
         return self._cache.get(self.key(model, messages))
 
+    def paid(self, model: str, messages: list[dict]) -> float:
+        """What the cached answer to this request cost ($0 if it is not cached)."""
+        return self._paid.get(self.key(model, messages), 0.0)
+
     def ask(self, model: str, messages: list[dict]) -> Reply:
         cache_key = self.key(model, messages)
         if cache_key in self._cache:
@@ -284,6 +290,7 @@ class Model:
         text, cost = self._call(model, messages)
         with self._lock:
             self._cache[cache_key] = text
+            self._paid[cache_key] = cost
             self.cost += cost
             self.cache_paid += cost
             if self.cache_path:

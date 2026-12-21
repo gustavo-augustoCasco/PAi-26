@@ -16,6 +16,7 @@ the resolution the developer actually committed. The conflicts come from
 | `grid.py` | The run: which models, prompts, lambdas and blocks. **This is the file you edit** |
 | `solver.py` | Runs the grid, scores, writes the results (`--dry-run`: cost estimate, sends nothing) |
 | `budget.py` | Live OpenRouter prices, and the hard caps in $ and in calls of a paid run |
+| `cascade.py` | Combinations of models (fallback, agreement, escalation, vote), scored from the answers already paid for |
 | `data.py` | Reads the blocks of the dataset |
 | `scoring.py` | The automatic checks, the categories, the metrics |
 | `demo.ipynb` | The same pipeline step by step, on two conflicts of one repository |
@@ -83,7 +84,8 @@ runs `solver.py` on GitHub's machines. It never starts by itself.
 2. Actions → **Merge grid** → **Run workflow**. `dry_run` is ticked by default: the run shows,
    on its page, how many requests the grid needs and their expected and worst-case cost, and sends
    nothing.
-3. Run it again with `dry_run` unticked. `max_usd` and `max_calls` can only lower the caps of `grid.py`.
+3. Run it again with `dry_run` unticked. Leave `max_usd` and `max_calls` empty to use the caps of
+   `grid.py`; a value there can only lower them.
 4. The results are the artifact **merge-grid-N** at the bottom of the run's page; the main
    tables are also on the page itself.
 
@@ -99,9 +101,27 @@ runs `solver.py` on GitHub's machines. It never starts by itself.
   by a cap, an error or a timeout continues where it stopped, and nothing is paid twice.
 - A block whose answer never came is `not_run`, left out of the metrics rather than counted as wrong.
 
-As committed, `grid.py` is 8 cheap models × 4 prompts (baseline, cost_aware, short, v2plus_lam)
-× 4 λ on 400 blocks (20 from each of 20 repositories, merges on the default branch, prompts up to
-1 500 tokens): 20 160 requests, **about $9.60 expected** at the prices of 21/12/2026, hard cap $15.
+### Spending the $50 in stages
+
+Each stage decides what the next one buys. Answers are cached, so a later stage never pays again
+for an answer it already has.
+
+| Stage | About | What runs | What it decides |
+| --- | ---: | --- | --- |
+| 0. Pilot (committed) | $2 | 8 cheap models + Sonnet × v2plus, v2plus_lam at λ 0.5 and 2; one block from each of the 172 repositories | Real cost per request, failing models, whether λ in the prompt changes abstention, which combinations beat the best single model |
+| 1. Screen | $8 | The best models and combinations, more blocks | The top 3 |
+| 2. Deepen | $15 | Top 3 on 1 500 new blocks | The finalist and its abstention policy per λ |
+| 3. Confirm | $10 | The finalist on 2 000 blocks never used before | The number to report |
+
+Every paid run also scores, for free, the combinations of its models (`cascade.py`): a model
+asked only when another abstains, two models that must agree, a third one asked when they don't
+(Sonnet, say), and majority votes. They are in `cascade.csv` and at the end of `summary.md`.
+The best of hundreds of combinations on the same blocks is flattered: that is what stages 2 and
+3 are for.
+
+As committed, `grid.py` is the pilot: 9 models × v2plus and v2plus_lam × λ 0.5 and 2 on 172 blocks
+(110 need a model): 2 970 requests, **about $2.30 expected** at the prices of 21/12/2026, hard
+cap $5.
 
 ## Sans IA
 
