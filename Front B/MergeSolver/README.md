@@ -99,9 +99,9 @@ runs `solver.py` on GitHub's machines. It never starts by itself.
   by a cap, an error or a timeout continues where it stopped, and nothing is paid twice.
 - A block whose answer never came is `not_run`, left out of the metrics rather than counted as wrong.
 
-As committed, `grid.py` is 8 cheap models × 7 prompts × 4 λ on 150 blocks (15 from each of 10
-repositories, merges on the default branch, prompts up to 1 500 tokens): 13 952 requests,
-**about $7 expected** at the prices of 21/12/2026, hard cap $15.
+As committed, `grid.py` is 8 cheap models × 4 prompts (baseline, cost_aware, short, v2plus_lam)
+× 4 λ on 400 blocks (20 from each of 20 repositories, merges on the default branch, prompts up to
+1 500 tokens): 20 160 requests, **about $9.60 expected** at the prices of 21/12/2026, hard cap $15.
 
 ## Sans IA
 

@@ -21,9 +21,9 @@ on:
         type: string
         default: "15"
       max_calls:
-        description: "Hard cap on API calls, retries included (at most grid.MAX_CALLS, 20000)"
+        description: "Hard cap on API calls, retries included (at most grid.MAX_CALLS, 25000)"
         type: string
-        default: "20000"
+        default: "25000"
 
 permissions:
   contents: read

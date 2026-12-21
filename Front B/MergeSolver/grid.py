@@ -27,19 +27,23 @@ MODELS = [
     # None,                      # no model: free, abstains on what SansIA cannot resolve
 ]
 
-PROMPTS = ["baseline", "cost_aware", "short", "v2", "v2_lam", "v2plus", "v2plus_lam"]   # names from prompt.yaml
+PROMPTS = ["baseline", "cost_aware", "short", "v2plus_lam"]   # names from prompt.yaml
 
-# Cost of a wrong answer in the net score. Prompts with {lam} / {points} (cost_aware, v2_lam,
+# Cost of a wrong answer in the net score. Prompts with {lam} / {points} (cost_aware,
 # v2plus_lam) also tell it to the model, so they are asked once per lambda; the others are asked
 # once and scored at every lambda.
 LAMBDAS = [0.5, 1.0, 1.5, 2.0]
 
 SANS_IA = [True]                 # True: rules first, model on the rest. False: model alone
 
-REPOS = ["OpenMDAO/OpenMDAO", "google/pytype", "optuna/optuna", "datalad/datalad", "yt-project/yt",
-         "plotly/dash", "pallets/jinja", "aws/aws-cli", "borgbackup/borg", "agronholm/anyio"]   # "all", or names from dataset/repos.csv
+REPOS = ["google/pytype", "OpenMDAO/OpenMDAO", "opendatacube/datacube-core", "optuna/optuna",
+         "yt-project/yt", "datalad/datalad", "pallets/jinja", "nipreps/fmriprep", "plotly/dash",
+         "aws/aws-cli", "flairNLP/flair", "nipy/nipype", "dipy/dipy", "nipreps/mriqc",
+         "pymc-devs/pytensor", "Toblerity/Fiona", "nf-core/tools", "borgbackup/borg", "SCons/scons",
+         "agronholm/anyio"]   # the 20 with most usable blocks
+# REPOS: "all", or names from dataset/repos.csv
 BLOCKS = "all"                   # "all", or block ids from dataset/index.csv
-PER_REPO = 15                    # None, or this many random blocks per repository
+PER_REPO = 20                    # None, or this many random blocks per repository
 DEFAULT_BRANCH_ONLY = True       # only merges on the default branch: the most reliable resolutions
 MAX_TOKENS = 1500                # None, or skip blocks whose prompt is longer (90 % of blocks fit)
 SAMPLE = None                    # None, or the size of a random subset of the selection
@@ -47,7 +51,7 @@ SEED = 0
 
 # Spending limits of a paid run (solver.py --max-usd / --max-calls can lower them, never raise them).
 MAX_USD = 15.0                   # hard cap in $: a request whose worst case does not fit is not sent
-MAX_CALLS = 20000                # hard cap on API calls, retries included
+MAX_CALLS = 25000                # hard cap on API calls, retries included
 WORKERS = 24                     # requests in flight at once (each model ID paced separately)
 REQUESTS_PER_MINUTE = 60         # per model ID
 
