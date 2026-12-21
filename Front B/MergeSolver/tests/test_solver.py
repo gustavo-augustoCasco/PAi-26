@@ -122,7 +122,8 @@ def test_sans_ia_rules():
 def test_word_and_line_merges():
     base = "a = 1\nb = 2\nc = 3"
     ex = example(left=base.replace("a = 1", "a = 10"), base=base, right=base.replace("c = 3", "c = 30"))
-    assert SansIA().rule(ex) == ("words", ["a = 10", "b = 2", "c = 30"])
+    assert SansIA().rule(ex) is None                                       # words is off by default
+    assert SansIA(("same", "one_side", "words")).rule(ex) == ("words", ["a = 10", "b = 2", "c = 30"])
     assert SansIA(("same", "one_side", "lines")).rule(ex) == ("lines", ["a = 10", "b = 2", "c = 30"])
     assert SansIA(("same", "one_side")).rule(ex) is None
     # different words of the same line: only the word merge resolves it

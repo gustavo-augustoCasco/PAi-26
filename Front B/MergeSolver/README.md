@@ -143,7 +143,7 @@ repeated spaces or blank lines.
 | --- | --- | --- | :---: |
 | `same` | both sides made the same change | that change | yes |
 | `one_side` | one side left the base as it was | the other side | yes |
-| `words` | the sides changed different words | both changes, merged word by word | yes |
+| `words` | the sides changed different words | both changes, merged word by word | no (since stage 1) |
 | `lines` | the sides changed different lines | both changes, merged line by line | no |
 
 Measured on 17/12/2026 on the 41 358 blocks of the dataset, alone (no model, abstaining on the rest):
@@ -155,13 +155,17 @@ Measured on 17/12/2026 on the 41 358 blocks of the dataset, alone (no model, abs
 | `words` (after the two above) | 10 664 | 64.8 % | | |
 | `lines` (after the two above) | 6 151 | 61.9 % | | |
 | `same` + `one_side` | 2 049 | | 4.4 % | +0.033 |
-| + `words` (default) | 12 713 | | 21.1 % | +0.018 |
+| + `words` | 12 713 | | 21.1 % | +0.018 |
 | + `lines` | 8 200 | | 13.6 % | +0.012 |
 
-`words` is just under the 2 in 3 a rule needs to raise the net score at λ = 2, but in a run the
-blocks it skips go to a model, which is not more reliable on them (OpenMDAO, 15/12/2026: 42 of
-200 blocks; [demo/openmdao/word_merge_cases.md](demo/openmdao/word_merge_cases.md) reviews each
-one it got "wrong"). Versions over 3 000 words (generated files) skip it: diffing them is too slow.
+`words` is just under the 2 in 3 a rule needs to raise the net score at λ = 2. It is off since
+stage 1 (21/12/2026): on the 247 of 847 blocks it could merge, it was right 70 % of the time,
+Sonnet 5.5 77 % (13 abstentions), so letting it answer cost 0.022 ± 0.016 points per block at
+λ = 0.5 and 0.059 ± 0.033 at λ = 2. It is about 30 000 times faster (0.1 ms against 3.2 s for
+Sonnet) and free: worth showing as an instant suggestion that the model's answer then confirms or
+replaces, not as the final answer. Earlier, on OpenMDAO (15/12/2026, 42 of 200 blocks), the models
+were not more reliable than it; [demo/openmdao/word_merge_cases.md](demo/openmdao/word_merge_cases.md)
+reviews each one it got "wrong". Versions over 3 000 words (generated files) skip it: diffing them is too slow.
 `SansIA(rules=...)` picks the rules.
 
 ## Prompts

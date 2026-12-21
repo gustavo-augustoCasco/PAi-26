@@ -44,7 +44,7 @@ AI: on, model anthropic/claude-haiku-5.5 via OpenRouter
 
 **Front B (merge conflicts).** For each conflicted Python file, the three versions Git keeps (common ancestor, ours, theirs) are merged in memory in diff3 form, with up to 20 lines of context: the same form as Front B's dataset. Then, per conflict, the best setup from Front B's experiments:
 
-1. **Sans IA, no AI** (Front B's `arch.SansIA`): both sides made the same change, one side changed nothing, or each side changed different words (combined word by word). Free.
+1. **Sans IA, no AI** (Front B's `arch.SansIA`): both sides made the same change, or one side changed nothing. Free. With AI off, a conflict where each side changed different words is also combined word by word; with AI on, the model handles it, because it was right more often on these (Front B, stage 1).
 2. Otherwise **the model, with prompt v2+**: it explains in one to three sentences what each side changed, then returns only the replacement lines, or `ABSTAIN` when unsure. In Front B's measurements v2+ had the best precision (about 70 % of its answers right, with every model tested).
 
 An abstention, or an unreadable answer, leaves the conflict for you (in diff3 form, with the base). If all of a file's conflicts are resolved and the result is not valid Python, it warns you. Non-Python files and files deleted on one side are listed, not touched.

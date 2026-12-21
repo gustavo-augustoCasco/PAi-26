@@ -109,6 +109,10 @@ def _resolve_block(ex, block: Block, model) -> None:
     """model: (arch.Model, model ID), or None when AI is off."""
     from arch import SansIA
     found = SansIA().rule(ex)
+    if found is None and model is None:
+        # Without AI the word merge is the only way left. With AI the model is asked instead:
+        # it was right more often on these blocks (Front B, stage 1 of 21/12/2026).
+        found = SansIA(("words",)).rule(ex)
     if found is not None:
         block.solved_by, block.resolution = "sans-ia", found[1]
         block.note = RULE_NOTES[found[0]]

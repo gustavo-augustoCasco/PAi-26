@@ -39,9 +39,10 @@ SANS_IA = [True]                 # True: rules first, model on the rest. False: 
 # Rules whose answer is final (the model is not asked), and rules that only suggest: the
 # suggestion is scored as the model "rule/<name>" (instant, free) and the models are asked too,
 # so cascade.py can combine them (the rule and a model agree, say). On all usable blocks:
-# same 96.5 % right, one_side 88.6 %, words 66.2 %: below the 66.7 % a final answer needs at λ = 2.
+# same 96.5 % right, one_side 88.6 %, words 66.2 %. Word merge is off since stage 1: as a final
+# answer it lost points against Sonnet at every λ. HINTS = ("words",) scores it again, for free.
 RULES = ("same", "one_side")
-HINTS = ("words",)
+HINTS = ()
 
 REPOS = "all"                    # "all", or names from dataset/repos.csv
 BLOCKS = "all"                   # "all", or block ids from dataset/index.csv

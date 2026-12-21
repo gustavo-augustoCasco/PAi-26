@@ -104,7 +104,7 @@ class SansIA:
     """
 
     RULES = ("same", "one_side", "words", "lines")
-    DEFAULT = ("same", "one_side", "words")
+    DEFAULT = ("same", "one_side")     # words: off since stage 1 (README, Sans IA)
 
     def __init__(self, rules=DEFAULT):
         unknown = set(rules) - set(self.RULES)
