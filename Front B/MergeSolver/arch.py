@@ -224,6 +224,24 @@ class Reply:
     cost: float = 0.0     # in $, as reported by OpenRouter (0 when it came from the cache)
 
 
+# "model@variant": the same OpenRouter model asked another way. Its answers are cached apart.
+THINKING_TOKENS = 16000          # answer limit when the model thinks: thinking counts inside it
+VARIANTS = {
+    "think-low": {"effort": "low", "max_tokens": THINKING_TOKENS, "timeout": 400},
+    "think-high": {"effort": "high", "max_tokens": THINKING_TOKENS, "timeout": 400},
+    "s1": {"temperature": 0.7},  # more samples of the same question, to see if the answers agree
+    "s2": {"temperature": 0.7},
+}
+
+
+def split_variant(model: str) -> tuple[str, dict]:
+    """("deepseek/x", {options}) for "deepseek/x@think-low"; no options without a variant."""
+    model_id, _, variant = model.partition("@")
+    if variant and variant not in VARIANTS:
+        raise ValueError(f"unknown variant {variant!r}: choose among {', '.join(VARIANTS)}")
+    return model_id, VARIANTS.get(variant, {})
+
+
 class Model:
     """OpenRouter. One instance serves every model ID, prompt and lambda of a run, and can be
     used from several threads at once.
@@ -275,9 +293,12 @@ class Model:
         """The model's answer for this block, as sent (see as_snippet to score it)."""
         return self.ask(model, build_prompt(prompt, ex, lam))
 
+    def _limit(self, model: str) -> int:
+        return split_variant(model)[1].get("max_tokens", self.max_tokens)
+
     def key(self, model: str, messages: list[dict]) -> str:
         """Identifies a request in the cache: same model, messages and answer limit, same answer."""
-        return hashlib.sha256(json.dumps([model, messages, self.max_tokens]).encode("utf-8")).hexdigest()
+        return hashlib.sha256(json.dumps([model, messages, self._limit(model)]).encode("utf-8")).hexdigest()
 
     def cached(self, model: str, messages: list[dict]) -> str | None:
         return self._cache.get(self.key(model, messages))
@@ -313,8 +334,8 @@ class Model:
         """The most one attempt can cost: the whole prompt plus the longest answer allowed
         (thinking tokens count inside that limit)."""
         from budget import approx_tokens
-        price = self.catalog[model]
-        return price.cost(sum(approx_tokens(m["content"]) for m in messages) + 20, self.max_tokens)
+        price = self.catalog[split_variant(model)[0]]
+        return price.cost(sum(approx_tokens(m["content"]) for m in messages) + 20, self._limit(model))
 
     def _wait_turn(self, model: str) -> None:
         """Paces the requests to each model ID."""
@@ -329,12 +350,15 @@ class Model:
         """(answer, $ charged, seconds the successful attempt took, pacing and retries excluded)."""
         if self._key is None:
             self._key = load_key()
-        payload = {"model": model, "messages": messages, "max_tokens": self.max_tokens,
-                   "temperature": 0.0, "usage": {"include": True}}
-        price = self.catalog.get(model) if self.catalog is not None else None
+        model_id, options = split_variant(model)
+        payload = {"model": model_id, "messages": messages, "max_tokens": self._limit(model),
+                   "temperature": options.get("temperature", 0.0), "usage": {"include": True}}
+        price = self.catalog.get(model_id) if self.catalog is not None else None
         if self.catalog is not None and price is None:
             raise RuntimeError(f"{model} is not in OpenRouter's model list (check the ID)")
-        if price is not None and price.can_stop_thinking:
+        if "effort" in options:
+            payload["reasoning"] = {"effort": options["effort"]}
+        elif price is not None and price.can_stop_thinking:
             payload["reasoning"] = {"effort": "none"}
         body = json.dumps(payload).encode("utf-8")
         headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}",
@@ -350,7 +374,7 @@ class Model:
             try:
                 request = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
                 started = time.monotonic()
-                with self._opener.open(request, timeout=self.timeout) as response:
+                with self._opener.open(request, timeout=options.get("timeout", self.timeout)) as response:
                     data = json.loads(response.read().decode("utf-8"))
                 seconds = time.monotonic() - started
             except urllib.error.HTTPError as exc:

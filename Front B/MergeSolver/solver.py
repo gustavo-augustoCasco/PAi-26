@@ -19,6 +19,7 @@ Writes to runs/<NAME>/ (never committed):
     status.json     spent, calls, whether the run is complete, errors per model
     cascade.csv     combinations of models (fallback, agreement, escalation, vote) scored from
                     the same answers, at no extra cost (cascade.py)
+    routing.csv     a cheap model first, a stronger one only where its answer looks unsafe (routing.py)
     summary.md      the main tables, readable on a phone (also shown on the GitHub Actions run page)
 API answers are kept in runs/cache.jsonl: a stopped run resumes without paying twice.
 """
@@ -35,7 +36,8 @@ from pathlib import Path
 
 import cascade
 import grid
-from arch import PROMPTS, Model, SansIA, as_snippet, build_prompt, fenced, load_key
+import routing
+from arch import PROMPTS, Model, SansIA, as_snippet, build_prompt, fenced, load_key, split_variant
 from budget import Budget, BudgetExceeded, approx_tokens, fetch_catalog, key_status
 from scoring import classify, summarize
 
@@ -81,6 +83,9 @@ def plan(runs: list[grid.Run], examples, model: Model) -> dict[str, dict]:
     return requests
 
 
+THINKING_GUESS = {"low": 800, "high": 3000}      # tokens, before any measurement
+
+
 def expected_answer_tokens(request: dict) -> int:
     """A guess of the answer's length: the snippet back, or only the lines that replace the
     conflict (`answer: lines`), plus the explanation the v2 prompts ask for."""
@@ -98,9 +103,10 @@ def estimate(requests: dict[str, dict], model: Model) -> list[dict]:
     """Per model: requests to send, expected cost, and the cost if every answer were as long as allowed."""
     table = defaultdict(lambda: {"requests": 0, "expected_usd": 0.0, "worst_case_usd": 0.0})
     for request in requests.values():
-        price = model.catalog[request["model"]]
+        model_id, options = split_variant(request["model"])
+        price = model.catalog[model_id]
         prompt_tokens = sum(approx_tokens(m["content"]) for m in request["messages"])
-        answer = min(expected_answer_tokens(request), model.max_tokens)
+        answer = min(expected_answer_tokens(request), model.max_tokens) + THINKING_GUESS.get(options.get("effort"), 0)
         line = table[request["model"]]
         line["requests"] += 1
         line["expected_usd"] += price.cost(prompt_tokens, answer)
@@ -197,6 +203,8 @@ def score(runs: list[grid.Run], examples, model: Model) -> list[dict]:
             rows.append({**asdict(run), "id": ex.id, "repo": ex.repo, "resolution_kind": ex.resolution_kind,
                          "solved_by": by, "rule": rule, "category": category, "cost_usd": paid,
                          "seconds": seconds,
+                         "shape": routing.shape(answer, ex) if by != "not_run" else "",
+                         "answer_id": routing.answer_id(answer, category),
                          "answer": answer, "reply": reply})
     return rows
 
@@ -280,7 +288,7 @@ def markdown(status: dict, estimate_rows: list[dict], summary: list[dict]) -> st
         out += ["### Best prompt per model and λ (net score)", "",
                 "| Model | " + " | ".join(f"λ={lam:g}" for lam in grid.LAMBDAS) + " |",
                 "| --- |" + " ---: |" * len(grid.LAMBDAS)]
-        for m in grid.MODELS:
+        for m in dict.fromkeys(s["model"] for s in scored):
             cells = []
             for lam in grid.LAMBDAS:
                 cands = [s for s in scored if s["model"] == m and s["lam"] == lam]
@@ -319,7 +327,7 @@ def main(argv=None) -> int:
     runs, examples = grid.runs(), grid.blocks()
     model_ids = sorted({run.model for run in runs if run.model})
     catalog = fetch_catalog() if model_ids else {}
-    unknown = [m for m in model_ids if m not in catalog]
+    unknown = [m for m in model_ids if split_variant(m)[0] not in catalog]
     if unknown:
         raise SystemExit(f"grid.py: not on OpenRouter (or with variable pricing): {', '.join(unknown)}")
     model = Model(cache=RUNS / "cache.jsonl", requests_per_minute=grid.REQUESTS_PER_MINUTE, catalog=catalog)
@@ -397,6 +405,10 @@ def main(argv=None) -> int:
     report = markdown(status, estimate_rows, summary)
     if combos:
         report += "\n" + cascade.markdown(combos)
+    routes = routing.analyze(rows)
+    if routes:
+        write_csv(out / "routing.csv", routes, list(routes[0]))
+        report += "\n" + routing.markdown(routes, routing.shapes(rows))
     (out / "summary.md").write_text(report, encoding="utf-8")
     print(f"\n${model.budget.spent:.4f} spent in {model.budget.calls} call(s); "
           f"{'complete' if status['complete'] else f'{not_run} run x block results missing'}. Details in {out}")

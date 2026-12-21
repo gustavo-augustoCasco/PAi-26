@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import arch
 import grid
+import routing
 import solver
 from arch import Model, SansIA, Solver, as_snippet, build_prompt, fenced, merge_lines, merge_words
 from data import Example, load_blocks
@@ -47,6 +48,7 @@ def example(left=LEFT, base=BASE, right=RIGHT, resolution=RESOLUTION):
 
 
 EX = example()
+BODIES = []          # every request body the fake OpenRouter received
 
 
 def answer(resolution):
@@ -144,7 +146,7 @@ def user(name, ex=EX, lam=2.0):
 
 def test_prompts_come_from_prompt_yaml():
     assert arch.DEFAULT_PROMPT == "baseline"
-    assert set(arch.PROMPTS) == {"baseline", "cost_aware", "short", "v2", "v2_lam", "v2plus", "v2plus_lam"}
+    assert set(arch.PROMPTS) == {"baseline", "cost_aware", "short", "v2", "v2_lam", "v2plus", "v2plus_ex", "v2plus_lam"}
     # the baseline is word for word the prompt the dataset was built with, in one user message
     assert len(build_prompt("baseline", EX, 2.0)) == 1
     assert user("baseline") == (
@@ -194,6 +196,7 @@ def fake_openrouter(monkeypatch):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             calls.append((self.headers.get("Authorization"), body["model"], body["messages"]))
+            BODIES.append(body)
             status = statuses.pop(0) if statuses else 200
             if status != 200:
                 self.send_response(status)
@@ -288,6 +291,7 @@ def test_solver_asks_the_model_only_when_needed():
 
 
 def test_grid_runs_every_combination(monkeypatch):
+    monkeypatch.setattr(grid, "PAIRS", None)
     monkeypatch.setattr(grid, "MODELS", ["a/model", None])
     monkeypatch.setattr(grid, "PROMPTS", ["baseline", "short"])
     monkeypatch.setattr(grid, "LAMBDAS", [1.0, 2.0])
@@ -368,6 +372,7 @@ def test_unknown_cost_counts_as_the_worst_case():
 
 def test_a_grid_stopped_by_the_budget_keeps_what_it_got(fake_openrouter, monkeypatch):
     url, calls, statuses = fake_openrouter
+    monkeypatch.setattr(grid, "PAIRS", None)
     monkeypatch.setattr(grid, "MODELS", ["some/model", "plain/model"])
     monkeypatch.setattr(grid, "PROMPTS", ["baseline", "cost_aware"])
     monkeypatch.setattr(grid, "LAMBDAS", [1.0, 2.0])
@@ -447,3 +452,59 @@ def test_hint_rules_are_one_more_free_model(monkeypatch):
     assert hint[0]["solved_by"] == "sans_ia"
     assert hint[1]["category"] == "text_identical"
     assert hint[2]["category"] == "conflict_kept"     # no suggestion: abstains
+
+
+def test_variants_ask_the_same_model_another_way(fake_openrouter):
+    url, calls, statuses = fake_openrouter
+    model = Model(requests_per_minute=0, url=url, key="sk-or-v1-test", catalog=PRICE)
+    messages = [{"role": "user", "content": "hi"}]
+    # a plain model keeps the key it always had, so answers of earlier stages stay valid
+    import hashlib
+    assert model.key("some/model", messages) == hashlib.sha256(
+        json.dumps(["some/model", messages, 2048]).encode()).hexdigest()
+    names = ["some/model", "some/model@think-low", "some/model@think-high", "some/model@s1", "some/model@s2"]
+    assert len({model.key(n, messages) for n in names}) == 5
+    model.ask("some/model@think-low", messages)
+    model.ask("some/model@s1", messages)
+    low, sample = BODIES[-2:]
+    assert low["model"] == sample["model"] == "some/model"
+    assert low["reasoning"] == {"effort": "low"} and low["max_tokens"] == arch.THINKING_TOKENS
+    assert sample["reasoning"] == {"effort": "none"} and sample["temperature"] == 0.7
+    assert model.worst_case("some/model@think-low", messages) > model.worst_case("some/model", messages)
+    with pytest.raises(ValueError, match="unknown variant"):
+        arch.split_variant("some/model@nope")
+
+
+def test_grid_pairs(monkeypatch):
+    monkeypatch.setattr(grid, "PAIRS", [("a/model", "v2plus"), ("a/model@s1", "v2plus_ex")])
+    monkeypatch.setattr(grid, "LAMBDAS", [1.0, 2.0])
+    assert [(r.model, r.prompt) for r in grid.runs()][::2] == [("a/model", "v2plus"), ("a/model@s1", "v2plus_ex")]
+
+
+def test_answer_shapes():
+    shape = lambda lines: routing.shape(answer(lines), EX)
+    assert shape(RIGHT) == "right" and shape(LEFT) == "left" and shape(BASE) == "base"
+    assert shape(LEFT + "\n" + RIGHT) == shape(RIGHT + "\n" + LEFT) == "both"
+    assert shape(RESOLUTION) == "new"
+    assert routing.shape(fenced(EX.snippet), EX) == "abstain" and routing.shape("no code", EX) == "invalid"
+    assert routing.answer_id(answer(RIGHT), "different") == routing.answer_id(answer(RIGHT + "   # note"), "different")
+
+
+def test_routing_policies():
+    def row(model, bid, category, kind, ident, cost):
+        return {"model": model, "prompt": "v2plus", "lam": 1.0, "sans_ia": True, "id": bid, "solved_by": "model",
+                "category": category, "shape": kind, "answer_id": ident, "cost_usd": cost, "seconds": 1.0}
+    ok, bad = "text_identical", "different"
+    rows = [row("d/cheap", 1, ok, "right", "r", 1), row("x/sonnet", 1, bad, "new", "n", 10),
+            row("d/cheap", 2, bad, "new", "n", 1), row("x/sonnet", 2, ok, "left", "l", 10)]
+    for i, ids in ((1, ("r", "r")), (2, ("n", "z"))):
+        rows += [row("d/cheap@s1", i, ok if i == 1 else bad, "new", ids[0], 1),
+                 row("d/cheap@s2", i, ok if i == 1 else bad, "new", ids[1], 1)]
+    by = {r["policy"]: r for r in routing.analyze(rows)}
+    routed = by["cheap if right, else sonnet"]
+    assert routed["correct"] == 2 and routed["cost_usd"] == 12 and routed["escalated_pct"] == 50
+    assert routed["mean_seconds"] == 1.5
+    assert (by["cheap x3 unanimous, else abstain"]["correct"], by["cheap x3 unanimous, else abstain"]["abstained"]) == (1, 1)
+    assert by["cheap x3 majority, else abstain"]["wrong"] == 1
+    assert by["cheap x3 unanimous, else sonnet"]["correct"] == 2
+    assert "cheap if right, else sonnet" in routing.markdown(list(by.values()), routing.shapes(rows))

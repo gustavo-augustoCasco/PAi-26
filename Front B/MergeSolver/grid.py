@@ -10,29 +10,35 @@ from itertools import product
 from arch import PROMPTS as KNOWN_PROMPTS
 from data import Example, load_blocks
 
-# Stage 1, the screen (about $3.50). The pilot (stage 0, 21/12/2026, $2.79) showed that only Sonnet
-# scores above zero at lambda 2, that telling the model lambda changes nothing, and that the cheap
-# models almost never abstain. Here, on blocks the pilot did not use: Sonnet alone, against
-# DeepSeek and Mistral Small as cheap partners for agreement and cascades (cascade.py).
-NAME = "stage1"                  # results go to runs/<NAME>/
+# Stage 2: making DeepSeek better, on the 847 blocks of stage 1, where the answers of Sonnet and
+# of plain DeepSeek are already paid for. DeepSeek thinking (little, a lot), with worked examples,
+# and asked three times. routing.py then scores, for free, DeepSeek first and Sonnet only where
+# DeepSeek's answer looks unsafe.
+NAME = "stage2"                  # results go to runs/<NAME>/
 
-# OpenRouter model IDs (https://openrouter.ai/models). Prices on 21/12/2026, $ per million tokens
-# (prompt / answer). Models that can answer without thinking are asked to (budget.py).
-MODELS = [
-    "anthropic/claude-sonnet-5.5",                # 3.00 / 15.00: best in the pilot
-    "deepseek/deepseek-v4.1-flash",               # 0.13 / 0.59: best cheap model in the pilot
-    "mistralai/mistral-small-3.2-24b-instruct",   # 0.075 / 0.20: cheapest, an agreement partner
-    # Dropped after the pilot (precision 18-45 %): claude-haiku-5.5 (25 % unusable answers),
-    # qwen3-coder-next, gpt-4.1-mini, gpt-4o-mini, codestral-2508, gemini-2.5-flash-lite.
-    # None,                      # no model: free, abstains on what SansIA cannot resolve
+# OpenRouter model IDs (https://openrouter.ai/models), with an optional "@variant" (arch.VARIANTS).
+# Prices on 21/12/2026, $ per million tokens (prompt / answer). Models that can answer without
+# thinking are asked to (budget.py), except in the think variants.
+SONNET = "anthropic/claude-sonnet-5.5"            # 3.00 / 15.00
+DEEPSEEK = "deepseek/deepseek-v4.1-flash"         # 0.13 / 0.59
+MODELS = [SONNET, DEEPSEEK]
+PROMPTS = ["v2plus"]             # names from prompt.yaml
+
+# None: every model with every prompt. Or the exact (model, prompt) pairs to run.
+PAIRS = [
+    (SONNET, "v2plus"),                    # paid in stage 1
+    (DEEPSEEK, "v2plus"),                  # paid in stage 1
+    (DEEPSEEK + "@think-low", "v2plus"),
+    (DEEPSEEK + "@think-high", "v2plus"),
+    (DEEPSEEK, "v2plus_ex"),
+    (DEEPSEEK + "@s1", "v2plus"),          # with the stage 1 answer: three answers per block
+    (DEEPSEEK + "@s2", "v2plus"),
 ]
-
-PROMPTS = ["v2plus"]             # names from prompt.yaml. v2plus_lam scored the same as v2plus
 
 # Cost of a wrong answer in the net score. Prompts with {lam} / {points} (cost_aware, v2_lam,
 # v2plus_lam) also tell it to the model, so they are asked once per lambda; the others are asked
 # once and scored at every lambda (free).
-LAMBDAS = [0.5, 1.0, 1.5, 2.0]
+LAMBDAS = [1.0, 2.0]
 
 SANS_IA = [True]                 # True: rules first, model on the rest. False: model alone
 
@@ -50,7 +56,7 @@ PER_REPO = 6                     # None, or this many random blocks per reposito
 DEFAULT_BRANCH_ONLY = True       # only merges on the default branch: the most reliable resolutions
 MAX_TOKENS = 1500                # None, or skip blocks whose prompt is longer (90 % of blocks fit)
 SAMPLE = None                    # None, or the size of a random subset of the selection
-SEED = 1
+SEED = 1                         # with PER_REPO = 6: the blocks of stage 1
 # Blocks of earlier stages, left out so each stage is judged on blocks it has not seen:
 # the same selection settings as those stages (the filters above apply too).
 USED_BEFORE = [
@@ -61,9 +67,9 @@ USED_BEFORE = [
 # not spent yet below it. MAX_USD and MAX_CALLS are per run (solver.py --max-usd / --max-calls
 # can lower them, never raise them).
 TOTAL_USD = 25.0                 # the whole project, all stages
-MAX_USD = 6.0                    # hard cap in $: a request whose worst case does not fit is not sent
-MAX_CALLS = 4000                 # hard cap on API calls, retries included
-WORKERS = 24                     # requests in flight at once (each model ID paced separately)
+MAX_USD = 4.0                    # hard cap in $: a request whose worst case does not fit is not sent
+MAX_CALLS = 5000                 # hard cap on API calls, retries included
+WORKERS = 48                     # requests in flight at once (each model ID paced separately)
 REQUESTS_PER_MINUTE = 60         # per model ID
 
 
@@ -76,12 +82,13 @@ class Run:
 
 
 def runs() -> list[Run]:
-    unknown = [p for p in PROMPTS if p not in KNOWN_PROMPTS]
+    pairs = PAIRS if PAIRS is not None else list(product(MODELS, PROMPTS))
+    unknown = [p for p in dict.fromkeys(p for _, p in pairs) if p not in KNOWN_PROMPTS]
     if unknown:
         raise SystemExit(f"grid.py: unknown prompt {unknown}: prompt.yaml has {', '.join(KNOWN_PROMPTS)}")
-    if not (MODELS and PROMPTS and LAMBDAS and SANS_IA):
+    if not (pairs and LAMBDAS and SANS_IA):
         raise SystemExit("grid.py: MODELS, PROMPTS, LAMBDAS and SANS_IA each need at least one value")
-    return [Run(*combo) for combo in product(MODELS, PROMPTS, LAMBDAS, SANS_IA)]
+    return [Run(m, p, lam, rules) for (m, p), lam, rules in product(pairs, LAMBDAS, SANS_IA)]
 
 
 def blocks() -> list[Example]:

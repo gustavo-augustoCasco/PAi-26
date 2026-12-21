@@ -97,7 +97,7 @@ jobs:
       - name: Results in the log
         if: always()
         run: |
-          for f in runs/*/summary.md runs/*/summary.csv runs/*/results.csv runs/*/cascade.csv; do
+          for f in runs/*/summary.md runs/*/summary.csv runs/*/results.csv runs/*/cascade.csv runs/*/routing.csv; do
             [ -f "$f" ] || continue
             echo "===== $f"
             cat "$f"

@@ -17,6 +17,7 @@ the resolution the developer actually committed. The conflicts come from
 | `solver.py` | Runs the grid, scores, writes the results (`--dry-run`: cost estimate, sends nothing) |
 | `budget.py` | Live OpenRouter prices, and the hard caps in $ and in calls of a paid run |
 | `cascade.py` | Combinations of models (fallback, agreement, escalation, vote), scored from the answers already paid for |
+| `routing.py` | A cheap model first, a stronger one only where the cheap answer looks unsafe; scored the same way |
 | `data.py` | Reads the blocks of the dataset |
 | `scoring.py` | The automatic checks, the categories, the metrics |
 | `demo.ipynb` | The same pipeline step by step, on two conflicts of one repository |
@@ -128,11 +129,15 @@ Stage 0, the pilot (21/12/2026, $2.79): Sonnet 5.5 was the only model above zero
 (precision 18-57 %); telling the model λ changed nothing; the word-merge rule was right 58 % of
 the time there (66 % on all usable blocks).
 
-As committed, `grid.py` is stage 1: Sonnet, DeepSeek V4.1 Flash and Mistral Small × v2plus on 847
-blocks the pilot did not use (6 per repository). Only `same` and `one_side` answer by themselves;
-the word merge is scored as the free model `rule/words`, so cascades can use it (it and a model
-agree, say). About $3.40 expected, cap $6. Every answer's response time is recorded: the tables
-show the mean and 90th percentile seconds per run and per combination.
+Stage 1 (21/12/2026, $4.79), 847 blocks the pilot did not use: Sonnet 70.2 % correct, 21.5 % wrong,
+8.3 % abstained ($5.43 per 1000 blocks); DeepSeek V4.1 Flash 57.3 / 41.4 / 1.3 % ($0.14).
+
+As committed, `grid.py` is stage 2, on the same 847 blocks, so the answers of stage 1 are reused:
+DeepSeek thinking (`@think-low`, `@think-high`), with worked examples in the prompt (`v2plus_ex`),
+and asked three times (`@s1`, `@s2`, temperature 0.7). `routing.py` then scores DeepSeek first and
+Sonnet only where DeepSeek's answer looks unsafe: not exactly one of the sides, or not the same
+when asked again. About $2.80 of new requests, cap $4. `model@variant` is defined in
+`arch.VARIANTS`; `grid.PAIRS` lists the exact (model, prompt) pairs to run.
 
 ## Sans IA
 
@@ -182,6 +187,7 @@ pair; `answer: lines` means the model returns only the lines that replace the co
 | `short` | The shortest instruction that still gives a readable answer |
 | `v2` | System message explaining diff3 and when to abstain ("a mistake costs twice as much"); the model explains, then gives the snippet |
 | `v2plus` | As v2, but the model returns only the replacement lines, or `ABSTAIN`: about 10× shorter answers. Best precision on OpenMDAO |
+| `v2plus_ex` | v2plus + five worked examples, two of them abstentions |
 | `v2_lam`, `v2plus_lam` | As v2 / v2plus, with the cost of a mistake in numbers (λ) |
 
 ## How answers are judged
