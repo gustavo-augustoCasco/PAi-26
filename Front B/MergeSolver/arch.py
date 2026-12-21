@@ -259,6 +259,7 @@ class Model:
         self.cache_path = Path(cache) if cache else None
         self._cache: dict[str, str] = {}
         self._paid: dict[str, float] = {}  # $ paid for each cached answer
+        self._seconds: dict[str, float] = {}   # how long each cached answer took to arrive
         self.cache_paid = 0.0              # $ paid for the answers in the cache, over every run
         if self.cache_path and self.cache_path.exists():
             for line in self.cache_path.read_text(encoding="utf-8").splitlines():
@@ -266,6 +267,8 @@ class Model:
                     rec = json.loads(line)
                     self._cache[rec["key"]] = rec["text"]
                     self._paid[rec["key"]] = float(rec.get("cost") or 0)
+                    if rec.get("seconds") is not None:
+                        self._seconds[rec["key"]] = float(rec["seconds"])
                     self.cache_paid += self._paid[rec["key"]]
 
     def solve(self, ex, model: str, prompt: str = DEFAULT_PROMPT, lam: float = 2.0) -> Reply:
@@ -283,20 +286,26 @@ class Model:
         """What the cached answer to this request cost ($0 if it is not cached)."""
         return self._paid.get(self.key(model, messages), 0.0)
 
+    def seconds(self, model: str, messages: list[dict]) -> float | None:
+        """How long the cached answer took to arrive (None if unknown or not cached)."""
+        return self._seconds.get(self.key(model, messages))
+
     def ask(self, model: str, messages: list[dict]) -> Reply:
         cache_key = self.key(model, messages)
         if cache_key in self._cache:
             return Reply(self._cache[cache_key])
-        text, cost = self._call(model, messages)
+        text, cost, seconds = self._call(model, messages)
         with self._lock:
             self._cache[cache_key] = text
             self._paid[cache_key] = cost
+            self._seconds[cache_key] = seconds
             self.cost += cost
             self.cache_paid += cost
             if self.cache_path:
                 self.cache_path.parent.mkdir(parents=True, exist_ok=True)
                 with open(self.cache_path, "a", encoding="utf-8") as f:
-                    f.write(json.dumps({"key": cache_key, "model": model, "text": text, "cost": cost},
+                    f.write(json.dumps({"key": cache_key, "model": model, "text": text, "cost": cost,
+                                        "seconds": round(seconds, 3)},
                                        ensure_ascii=False) + "\n")
         return Reply(text, cost)
 
@@ -316,7 +325,8 @@ class Model:
         if slot > now:
             time.sleep(slot - now)
 
-    def _call(self, model: str, messages: list[dict]) -> tuple[str, float]:
+    def _call(self, model: str, messages: list[dict]) -> tuple[str, float, float]:
+        """(answer, $ charged, seconds the successful attempt took, pacing and retries excluded)."""
         if self._key is None:
             self._key = load_key()
         payload = {"model": model, "messages": messages, "max_tokens": self.max_tokens,
@@ -339,8 +349,10 @@ class Model:
                 self.calls += 1
             try:
                 request = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
+                started = time.monotonic()
                 with self._opener.open(request, timeout=self.timeout) as response:
                     data = json.loads(response.read().decode("utf-8"))
+                seconds = time.monotonic() - started
             except urllib.error.HTTPError as exc:
                 charged = 0.0        # refused requests are not billed
                 if last or not (exc.code == 429 or exc.code >= 500):
@@ -371,7 +383,7 @@ class Model:
             cost = self._charged(usage, price, worst)
             if self.budget is not None:              # replace the worst case by the real charge
                 self.budget.settle(0.0, cost - worst)
-            return data["choices"][0]["message"].get("content") or "", cost
+            return data["choices"][0]["message"].get("content") or "", cost, seconds
         raise AssertionError("unreachable")
 
     @staticmethod

@@ -68,7 +68,8 @@ def repo_names(dataset: Path = DATASET) -> list[str]:
 
 def load_blocks(repos="all", blocks="all", sample: int | None = None, seed: int = 0,
                 dataset: Path = DATASET, *, per_repo: int | None = None,
-                default_branch_only: bool = False, max_tokens: int | None = None) -> list[Example]:
+                default_branch_only: bool = False, max_tokens: int | None = None,
+                exclude=()) -> list[Example]:
     """Blocks of the dataset.
 
     repos:    "all" or a list of repository names (as in repos.csv)
@@ -77,6 +78,7 @@ def load_blocks(repos="all", blocks="all", sample: int | None = None, seed: int 
     per_repo: keep a fixed random subset of this size in each repository
     default_branch_only: only merges on the default branch (the most reliable resolutions)
     max_tokens: only blocks whose prompt is at most this long (n_tokens in index.csv)
+    exclude:  block ids to leave out before sampling (blocks an earlier stage already used)
     """
     wanted_repos = None if repos == "all" else set(repos)
     wanted_ids = None if blocks == "all" else set(blocks)
@@ -109,6 +111,9 @@ def load_blocks(repos="all", blocks="all", sample: int | None = None, seed: int 
         missing = sorted(wanted_ids - {ex.id for ex in examples})
         if missing:
             raise ValueError(f"block ids not found: {', '.join(missing)} (ids are in dataset/index.csv)")
+    if exclude:
+        exclude = set(exclude)
+        examples = [ex for ex in examples if ex.id not in exclude]
     if per_repo is not None:
         by_repo: dict[str, list[Example]] = {}
         for ex in examples:

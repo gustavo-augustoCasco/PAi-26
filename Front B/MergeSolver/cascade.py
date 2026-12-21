@@ -4,6 +4,10 @@ Every model of the grid answered the same blocks with the same prompt. This file
 several of them would score together, without a single extra request:
 
     single     A              A's answer
+
+A model can also be "rule/words": the word-merge rule's suggestion, free and instant, an
+abstention where it does not apply (grid.HINTS). Times: requests sent together take as long as the
+slowest; a request sent after another (B in A>B, C in A+B>C) adds its time.
     fallback   A>B            A's answer; if A abstains (or gives no usable answer), B is asked
     agree      A+B            answer only when A and B give the same resolution, else abstain
     escalate   A+B>C          A and B agree: their answer; they do not: C is asked
@@ -47,46 +51,57 @@ def resolution_key(row: dict):
 
 class Cell:
     """One model's answer on one block: its category, proposal and cost."""
-    __slots__ = ("category", "key", "cost")
+    __slots__ = ("category", "key", "cost", "seconds")
 
     def __init__(self, row: dict):
         self.category, self.key, self.cost = row["category"], resolution_key(row), float(row.get("cost_usd") or 0)
+        seconds = row.get("seconds")
+        self.seconds = None if seconds in (None, "") else float(seconds)
 
 
-def _abstained() -> tuple[str, float]:
-    return "conflict_kept", 0.0
+def _then(*steps):
+    """Time of steps run one after the other (None if one is unknown)."""
+    return None if any(s is None for s in steps) else sum(steps)
 
 
-def single(a: Cell) -> tuple[str, float]:
-    return a.category, a.cost
+def _together(*cells):
+    """Time of requests sent at once: the slowest."""
+    times = [c.seconds for c in cells]
+    return None if any(t is None for t in times) else max(times)
 
 
-def fallback(a: Cell, b: Cell) -> tuple[str, float]:
+# Each policy returns (category, $ paid, seconds until the answer).
+
+def single(a: Cell):
+    return a.category, a.cost, a.seconds
+
+
+def fallback(a: Cell, b: Cell):
     if a.key in (ABSTAIN, NO_VOTE):          # abstained, or no usable answer: both visible without the reference
-        return b.category, a.cost + b.cost
-    return a.category, a.cost
+        return b.category, a.cost + b.cost, _then(a.seconds, b.seconds)
+    return a.category, a.cost, a.seconds
 
 
-def agree(a: Cell, b: Cell) -> tuple[str, float]:
+def agree(a: Cell, b: Cell):
     if a.key not in (ABSTAIN, NO_VOTE) and a.key == b.key:
-        return a.category, a.cost + b.cost
-    return "conflict_kept", a.cost + b.cost
+        return a.category, a.cost + b.cost, _together(a, b)
+    return "conflict_kept", a.cost + b.cost, _together(a, b)
 
 
-def escalate(a: Cell, b: Cell, c: Cell) -> tuple[str, float]:
+def escalate(a: Cell, b: Cell, c: Cell):
     if a.key not in (ABSTAIN, NO_VOTE) and a.key == b.key:
-        return a.category, a.cost + b.cost
-    return c.category, a.cost + b.cost + c.cost
+        return a.category, a.cost + b.cost, _together(a, b)
+    return c.category, a.cost + b.cost + c.cost, _then(_together(a, b), c.seconds)
 
 
-def vote(cells: list[Cell], k: int) -> tuple[str, float]:
-    cost = sum(c.cost for c in cells)
+def vote(cells: list[Cell], k: int):
+    cost, seconds = sum(c.cost for c in cells), _together(*cells)
     votes = Counter(c.key for c in cells if c.key not in (ABSTAIN, NO_VOTE))
     if votes:
         key, n = votes.most_common(1)[0]
         if n >= k:
-            return next(c.category for c in cells if c.key == key), cost
-    return "conflict_kept", cost
+            return next(c.category for c in cells if c.key == key), cost, seconds
+    return "conflict_kept", cost, seconds
 
 
 def policies(models: list[str]):
@@ -125,14 +140,17 @@ def analyze(rows: list[dict]) -> list[dict]:
         sans = {bid for bid, by_model in blocks.items() if bid in complete
                 and next(iter(by_model.values()))["solved_by"] == "sans_ia"}
         for kind, name, used, fn in policies(models):
-            counts, cost = Counter(), 0.0
+            counts, cost, times = Counter(), 0.0, []
             for bid, cells in complete.items():
                 if bid in sans:      # solved by the rules: same answer for every policy, no request
                     category = cells[models[0]].category
                 else:
-                    category, paid = fn(cells)
+                    category, paid, seconds = fn(cells)
                     cost += paid
+                    times.append(seconds)
                 counts[category] += 1
+            known = sorted(t for t in times if t is not None)
+            complete_times = bool(times) and len(known) == len(times)
             n = len(complete)
             right = sum(counts[c] for c in CORRECT)
             wrong = sum(counts[c] for c in ERRORS)
@@ -141,8 +159,14 @@ def analyze(rows: list[dict]) -> list[dict]:
                         "correct": right / n, "abstained": counts["conflict_kept"] / n, "wrong": wrong / n,
                         "precision": right / (right + wrong) if right + wrong else None,
                         "net_score": (right - lam * wrong) / n, "cost_usd": cost,
-                        "usd_per_1000_blocks": 1000 * cost / n})
+                        "usd_per_1000_blocks": 1000 * cost / n,
+                        "mean_seconds": sum(known) / len(known) if complete_times else None,
+                        "p90_seconds": known[min(len(known) - 1, int(0.9 * len(known)))] if complete_times else None})
     return out
+
+
+def _sec(x) -> str:
+    return "-" if x is None else f"{x:.1f}"
 
 
 def _short(policy: str) -> str:
@@ -164,13 +188,14 @@ def markdown(lines: list[dict], top: int = 10) -> str:
             ranked.append(best_single)
         out += [f"#### `{prompt}`, λ = {lam:g}" + ("" if sans_ia else ", without Sans IA") +
                 f" ({group[0]['blocks']} blocks)", "",
-                "| Policy | Kind | Correct | Abstained | Wrong | Precision | Net | $ / 1000 blocks |",
-                "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+                "| Policy | Kind | Correct | Abstained | Wrong | Precision | Net | $ / 1000 blocks | Mean s | p90 s |",
+                "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
         for g in ranked:
             prec = f"{100 * g['precision']:.1f} %" if g["precision"] is not None else "-"
             out += [f"| {_short(g['policy'])} | {g['kind']} | {100 * g['correct']:.1f} % | "
                     f"{100 * g['abstained']:.1f} % | {100 * g['wrong']:.1f} % | {prec} | "
-                    f"{g['net_score']:+.3f} | {g['usd_per_1000_blocks']:.2f} |"]
+                    f"{g['net_score']:+.3f} | {g['usd_per_1000_blocks']:.2f} | "
+                    f"{_sec(g['mean_seconds'])} | {_sec(g['p90_seconds'])} |"]
         out += [""]
     return "\n".join(out) + "\n"
 

@@ -123,9 +123,16 @@ asked only when another abstains, two models that must agree, a third one asked 
 The best of hundreds of combinations on the same blocks is flattered: that is what stages 2 and
 3 are for.
 
-As committed, `grid.py` is the pilot: 9 models × v2plus and v2plus_lam × λ 0.5 and 2 on 172 blocks
-(110 need a model): 2 970 requests, **about $2.30 expected** at the prices of 21/12/2026, hard
-cap $5.
+Stage 0, the pilot (21/12/2026, $2.79): Sonnet 5.5 was the only model above zero at λ = 2
+(70 % right, 79 % precision on the blocks it was asked); the cheap models almost never abstained
+(precision 18-57 %); telling the model λ changed nothing; the word-merge rule was right 58 % of
+the time there (66 % on all usable blocks).
+
+As committed, `grid.py` is stage 1: Sonnet, DeepSeek V4.1 Flash and Mistral Small × v2plus on 847
+blocks the pilot did not use (6 per repository). Only `same` and `one_side` answer by themselves;
+the word merge is scored as the free model `rule/words`, so cascades can use it (it and a model
+agree, say). About $3.40 expected, cap $6. Every answer's response time is recorded: the tables
+show the mean and 90th percentile seconds per run and per combination.
 
 ## Sans IA
 

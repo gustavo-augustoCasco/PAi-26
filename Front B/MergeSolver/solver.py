@@ -47,9 +47,28 @@ SAFETY_USD = 0.25          # kept unused on the key, for requests OpenRouter is 
 # 1. plan
 # --------------------------------------------------------------------------
 
+def final_rules() -> SansIA:
+    """The rules whose answer is final: the model is not asked."""
+    return SansIA(getattr(grid, "RULES", SansIA.DEFAULT))
+
+
+def hint_model() -> str | None:
+    """The rules that only suggest, scored as one more (free, instant) model."""
+    hints = getattr(grid, "HINTS", ())
+    return "rule/" + "+".join(hints) if hints else None
+
+
+def hint_runs(runs: list[grid.Run]) -> list[grid.Run]:
+    name = hint_model()
+    if name is None:
+        return []
+    combos = sorted({(r.prompt, r.lam) for r in runs if r.model and r.sans_ia})
+    return [grid.Run(name, prompt, lam, True) for prompt, lam in combos]
+
+
 def plan(runs: list[grid.Run], examples, model: Model) -> dict[str, dict]:
     """The unique requests the grid needs: {cache key: request}."""
-    sans_ia = SansIA()
+    sans_ia = final_rules()
     needs_model = [ex for ex in examples if not sans_ia.rule(ex)]
     requests = {}
     for run in runs:
@@ -146,27 +165,38 @@ def fetch(requests: dict[str, dict], model: Model, workers: int, progress: bool 
 # --------------------------------------------------------------------------
 
 def score(runs: list[grid.Run], examples, model: Model) -> list[dict]:
-    """One line per run and block, from SansIA and the cache only: nothing is sent here."""
-    sans_ia = SansIA()
+    """One line per run and block, from SansIA and the cache only: nothing is sent here.
+
+    With grid.HINTS, one more run per prompt and lambda: the model "rule/<hints>", whose answer
+    is the hint rule's where it applies, an abstention elsewhere. It costs nothing and takes no time.
+    """
+    sans_ia = final_rules()
     rules = [sans_ia.rule(ex) for ex in examples]
+    hints = SansIA(getattr(grid, "HINTS", ()))
+    hinted = [hints.rule(ex) if found is None else None for ex, found in zip(examples, rules)]
     rows = []
-    for run in runs:
-        for ex, rule_found in zip(examples, rules):
+    for run in runs + hint_runs(runs):
+        for ex, rule_found, hint in zip(examples, rules, hinted):
             found = rule_found if run.sans_ia else None
-            reply, paid = "", 0.0
+            reply, paid, seconds = "", 0.0, 0.0
             if found is not None:
                 by, rule, answer = "sans_ia", found[0], fenced(ex.resolved(found[1]))
+            elif run.model == hint_model():
+                by, rule = "hint", hint[0] if hint else ""
+                answer = fenced(ex.resolved(hint[1])) if hint else fenced(ex.snippet)
             elif run.model is None:
                 by, rule, answer = "nobody", "", fenced(ex.snippet)
             else:
                 messages = build_prompt(run.prompt, ex, run.lam)
                 reply, paid = model.cached(run.model, messages), model.paid(run.model, messages)
+                seconds = model.seconds(run.model, messages)
                 by, rule = ("model", "") if reply is not None else ("not_run", "")
                 answer = as_snippet(reply, ex, run.prompt) if reply is not None else ""
                 reply = reply or ""
             category = classify(answer, ex).category if by != "not_run" else "not_run"
             rows.append({**asdict(run), "id": ex.id, "repo": ex.repo, "resolution_kind": ex.resolution_kind,
                          "solved_by": by, "rule": rule, "category": category, "cost_usd": paid,
+                         "seconds": seconds,
                          "answer": answer, "reply": reply})
     return rows
 
@@ -179,7 +209,23 @@ def summary_line(run: grid.Run, rows: list[dict]) -> dict:
             "correct": s["correct"], "abstained": s["abstained"],
             "wrong": 1 - s["correct"] - s["abstained"] if s["n"] else 0.0,
             "precision": s["precision"], "net_score": s["net_score"],
-            "cost_usd": round(sum(r.get("cost_usd", 0.0) for r in scored), 6)}
+            "cost_usd": round(sum(r.get("cost_usd", 0.0) for r in scored), 6),
+            "mean_seconds": _mean([r.get("seconds") for r in scored if r["solved_by"] == "model"]),
+            "p90_seconds": _quantile([r.get("seconds") for r in scored if r["solved_by"] == "model"], 0.9)}
+
+
+def _known(values) -> list[float]:
+    return sorted(v for v in values if v is not None)
+
+
+def _mean(values) -> float | None:
+    known = _known(values)
+    return round(sum(known) / len(known), 3) if known else None
+
+
+def _quantile(values, q: float) -> float | None:
+    known = _known(values)
+    return round(known[min(len(known) - 1, int(q * len(known)))], 3) if known else None
 
 
 # --------------------------------------------------------------------------
@@ -195,6 +241,10 @@ def write_csv(path: Path, rows: list[dict], columns: list[str]) -> None:
 
 def _pct(x) -> str:
     return "" if x is None else f"{x:.1%}"
+
+
+def _sec(x) -> str:
+    return "-" if x is None else f"{x:.1f}"
 
 
 def _num(x) -> str:
@@ -238,11 +288,12 @@ def markdown(status: dict, estimate_rows: list[dict], summary: list[dict]) -> st
                 cells.append(f"{_num(best['net_score'])} `{best['prompt']}`" if best else "")
             out += [f"| `{m}` | " + " | ".join(cells) + " |"]
         out += ["", "### Top 15 runs", "",
-                "| Model | Prompt | λ | Correct | Abstained | Wrong | Precision | Net |",
-                "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+                "| Model | Prompt | λ | Correct | Abstained | Wrong | Precision | Net | Mean s | p90 s |",
+                "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
         for s in sorted(scored, key=lambda s: s["net_score"], reverse=True)[:15]:
             out += [f"| `{s['model']}` | {s['prompt']} | {s['lam']:g} | {_pct(s['correct'])} | "
-                    f"{_pct(s['abstained'])} | {_pct(s['wrong'])} | {_pct(s['precision'])} | {_num(s['net_score'])} |"]
+                    f"{_pct(s['abstained'])} | {_pct(s['wrong'])} | {_pct(s['precision'])} | {_num(s['net_score'])} | "
+                    f"{_sec(s['mean_seconds'])} | {_sec(s['p90_seconds'])} |"]
         out += ["", "Every run is in `summary.csv`, every answer in `answers.jsonl`."]
     return "\n".join(out) + "\n"
 
@@ -326,7 +377,8 @@ def main(argv=None) -> int:
     fetched = fetch(todo, model, args.workers)
     rows = score(runs, examples, model)
     summary = [summary_line(run, [r for r in rows if r["model"] == run.model and r["prompt"] == run.prompt
-                                  and r["lam"] == run.lam and r["sans_ia"] == run.sans_ia]) for run in runs]
+                                  and r["lam"] == run.lam and r["sans_ia"] == run.sans_ia])
+               for run in runs + hint_runs(runs)]
     not_run = sum(r["category"] == "not_run" for r in rows)
     status.update({"dry_run": False, "complete": not_run == 0, "not_run_rows": not_run,
                    "spent_usd": round(model.budget.spent, 4), "calls": model.budget.calls,

@@ -291,6 +291,8 @@ def test_grid_runs_every_combination(monkeypatch):
     monkeypatch.setattr(grid, "PROMPTS", ["baseline", "short"])
     monkeypatch.setattr(grid, "LAMBDAS", [1.0, 2.0])
     monkeypatch.setattr(grid, "SANS_IA", [True, False])
+    monkeypatch.setattr(grid, "RULES", arch.SansIA.DEFAULT)
+    monkeypatch.setattr(grid, "HINTS", ())
     assert len(grid.runs()) == 16 and grid.runs()[0] == grid.Run("a/model", "baseline", 1.0, True)
     monkeypatch.setattr(grid, "PROMPTS", ["nope"])
     with pytest.raises(SystemExit, match="unknown prompt"):
@@ -425,3 +427,22 @@ def test_cascade_skips_blocks_a_model_did_not_answer():
     rows = [_row("a", 1, "text_identical", "x = 1\n"), _row("b", 1, "not_run"),
             _row("a", 2, "text_identical", "x = 1\n"), _row("b", 2, "text_identical", "x = 1\n")]
     assert {l["blocks"] for l in cascade.analyze(rows)} == {1}
+
+
+def test_hint_rules_are_one_more_free_model(monkeypatch):
+    monkeypatch.setattr(grid, "RULES", ("same", "one_side"))
+    monkeypatch.setattr(grid, "HINTS", ("words",))
+    # the sides change different words of one line: only the word merge resolves it
+    words = example(base="    total = price * qty", left="    total = cost * qty", right="    total = price * count",
+                    resolution="    total = cost * count")
+    easy = example(right=BASE, resolution=LEFT)
+    model = Model(requests_per_minute=0, key="sk-or-v1-test")
+    run = grid.Run("a/model", "baseline", 2.0, True)
+    requests = solver.plan([run], [easy, words, EX], model)
+    assert len(requests) == 2                         # the word-merge block goes to the model too
+    rows = solver.score([run], [easy, words, EX], model)
+    hint = [r for r in rows if r["model"] == "rule/words"]          # same order as the blocks
+    assert len(hint) == 3 and all(r["cost_usd"] == 0 and r["seconds"] == 0 for r in hint)
+    assert hint[0]["solved_by"] == "sans_ia"
+    assert hint[1]["category"] == "text_identical"
+    assert hint[2]["category"] == "conflict_kept"     # no suggestion: abstains
