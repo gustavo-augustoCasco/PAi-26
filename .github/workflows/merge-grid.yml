@@ -1,0 +1,102 @@
+# Runs the MergeSolver grid (Front B/MergeSolver/grid.py) on GitHub's machines.
+#
+# Start it by hand only: Actions tab > "Merge grid" > Run workflow (also from the GitHub app).
+# The first run is a dry run by default: it shows what the grid would send and cost, and sends
+# nothing. Untick "dry_run" to spend.
+#
+# The OpenRouter key is the repository secret LLM_API_KEY. It is given only to the step that
+# runs the grid, under the name the code reads (OPENROUTER_API_KEY); it is never printed or
+# written to a file. Results (and the answers paid for) are a downloadable artifact.
+name: Merge grid
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: estimate only, send nothing"
+        type: boolean
+        default: true
+      max_usd:
+        description: "Lower hard cap in $ for this run (empty: grid.MAX_USD)"
+        type: string
+        default: ""
+      max_calls:
+        description: "Lower cap on API calls, retries included (empty: grid.MAX_CALLS)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:                      # never two paid runs at once on the same key
+  group: merge-grid
+  cancel-in-progress: false
+
+jobs:
+  grid:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    defaults:
+      run:
+        working-directory: Front B/MergeSolver
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1    # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: python -m pip install --disable-pip-version-check python-dotenv pyyaml pytest
+
+      - name: Tests (no network, no key)
+        run: python -m pytest tests -q
+
+      # Answers already paid for, kept from earlier runs: they are never paid again.
+      - name: Restore answer cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: Front B/MergeSolver/runs/cache.jsonl
+          key: merge-grid-answers-${{ github.run_id }}
+          restore-keys: merge-grid-answers-
+
+      - name: Dry run
+        if: inputs.dry_run
+        run: python solver.py --dry-run
+
+      - name: Paid run
+        if: ${{ !inputs.dry_run }}
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.LLM_API_KEY }}
+          MAX_USD: ${{ inputs.max_usd }}
+          MAX_CALLS: ${{ inputs.max_calls }}
+        run: |
+          if [ -z "$OPENROUTER_API_KEY" ]; then
+            echo "::error::The repository secret LLM_API_KEY is missing (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          args=()
+          if [ -n "$MAX_USD" ]; then args+=(--max-usd "$MAX_USD"); fi
+          if [ -n "$MAX_CALLS" ]; then args+=(--max-calls "$MAX_CALLS"); fi
+          python solver.py "${args[@]}"
+
+      - name: Save answer cache
+        if: ${{ always() && !inputs.dry_run }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9      # v6.1.0
+        with:
+          path: Front B/MergeSolver/runs/cache.jsonl
+          key: merge-grid-answers-${{ github.run_id }}
+
+      - name: Summary
+        if: always()
+        run: cat runs/*/summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        if: always()
+        with:
+          name: merge-grid-${{ github.run_number }}${{ inputs.dry_run && '-dry-run' || '' }}
+          path: Front B/MergeSolver/runs/
+          if-no-files-found: warn
+          retention-days: 30

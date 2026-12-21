@@ -14,7 +14,9 @@ the resolution the developer actually committed. The conflicts come from
 | `arch.py` | The architecture: `SansIA` (rules), `Model` (OpenRouter), `Solver` (both together) |
 | `prompt.yaml` | Every prompt, by name. `baseline` is the default |
 | `grid.py` | The run: which models, prompts, lambdas and blocks. **This is the file you edit** |
-| `solver.py` | Runs the grid, scores, writes the results |
+| `solver.py` | Runs the grid, scores, writes the results (`--dry-run`: cost estimate, sends nothing) |
+| `budget.py` | Live OpenRouter prices, and the hard caps in $ and in calls of a paid run |
+| `cascade.py` | Combinations of models (fallback, agreement, escalation, vote), scored from the answers already paid for |
 | `data.py` | Reads the blocks of the dataset |
 | `scoring.py` | The automatic checks, the categories, the metrics |
 | `demo.ipynb` | The same pipeline step by step, on two conflicts of one repository |
@@ -70,6 +72,60 @@ The full dataset is about 48 million prompt tokens (an estimate), plus the answe
 model's price and start with `SAMPLE`.
 
 **Only public data** may be sent to OpenRouter (the dataset is), never the client's code.
+
+## Running the grid on GitHub Actions
+
+For a big grid, or from a phone: the workflow **Merge grid** (`.github/workflows/merge-grid.yml`)
+runs `solver.py` on GitHub's machines. It never starts by itself.
+
+1. Once: add the OpenRouter key as a repository secret named `LLM_API_KEY`
+   (Settings → Secrets and variables → Actions). The workflow gives it to the code as
+   `OPENROUTER_API_KEY`, only in the step that runs the grid.
+2. Actions → **Merge grid** → **Run workflow**. `dry_run` is ticked by default: the run shows,
+   on its page, how many requests the grid needs and their expected and worst-case cost, and sends
+   nothing.
+3. Run it again with `dry_run` unticked. Leave `max_usd` and `max_calls` empty to use the caps of
+   `grid.py`; a value there can only lower them.
+4. The results are the artifact **merge-grid-N** at the bottom of the run's page; the main
+   tables are also on the page itself.
+
+**How the spending stays under control:**
+
+- Before each request, its worst possible cost (the whole prompt plus the longest answer allowed,
+  2048 tokens, thinking included) is reserved against the cap. A request that might not fit is never
+  sent, so the cap holds even with 24 requests in flight. Retries count too.
+- The cap is also lowered to what is left on the key's own limit, and to what is left of
+  `grid.TOTAL_USD` ($25 for every run together) given what the key has spent, both read from
+  OpenRouter (free).
+- A prompt that does not mention λ is the same request at every λ: it is sent once.
+- Models that can answer without thinking are asked to: thinking tokens are paid as answer tokens.
+- Every answer is cached as soon as it arrives, and the cache is kept between runs: a run stopped
+  by a cap, an error or a timeout continues where it stopped, and nothing is paid twice.
+- A block whose answer never came is `not_run`, left out of the metrics rather than counted as wrong.
+
+### Spending $25 in stages
+
+Each stage decides what the next one buys. Answers are cached, so a later stage never pays again
+for an answer it already has. `grid.TOTAL_USD` ($25) holds for every run together: before a paid
+run, the solver reads what the key has spent so far and lowers the run's cap to what is left.
+
+| Stage | About | What runs | What it decides |
+| --- | ---: | --- | --- |
+| 0. Pilot (committed) | $2 | 8 cheap models + Sonnet × v2plus, v2plus_lam at λ 0.5 and 2; one block from each of the 172 repositories | Real cost per request, failing models, whether λ in the prompt changes abstention, which combinations beat the best single model |
+| 1. Screen | $5 | The best models and combinations, more blocks | The top 3 |
+| 2. Deepen | $8 | Top 3 on about 800 new blocks | The finalist and its abstention policy per λ |
+| 3. Confirm | $6 | The finalist on about 1 500 blocks never used before | The number to report |
+| Reserve | $4 | Reruns, one follow-up | |
+
+Every paid run also scores, for free, the combinations of its models (`cascade.py`): a model
+asked only when another abstains, two models that must agree, a third one asked when they don't
+(Sonnet, say), and majority votes. They are in `cascade.csv` and at the end of `summary.md`.
+The best of hundreds of combinations on the same blocks is flattered: that is what stages 2 and
+3 are for.
+
+As committed, `grid.py` is the pilot: 9 models × v2plus and v2plus_lam × λ 0.5 and 2 on 172 blocks
+(110 need a model): 2 970 requests, **about $2.30 expected** at the prices of 21/12/2026, hard
+cap $5.
 
 ## Sans IA
 

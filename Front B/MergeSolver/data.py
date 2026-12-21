@@ -67,12 +67,16 @@ def repo_names(dataset: Path = DATASET) -> list[str]:
 
 
 def load_blocks(repos="all", blocks="all", sample: int | None = None, seed: int = 0,
-                dataset: Path = DATASET) -> list[Example]:
+                dataset: Path = DATASET, *, per_repo: int | None = None,
+                default_branch_only: bool = False, max_tokens: int | None = None) -> list[Example]:
     """Blocks of the dataset.
 
-    repos:  "all" or a list of repository names (as in repos.csv)
-    blocks: "all" or a list of block ids (as in index.csv)
-    sample: keep a fixed random subset of this size (same seed, same blocks)
+    repos:    "all" or a list of repository names (as in repos.csv)
+    blocks:   "all" or a list of block ids (as in index.csv)
+    sample:   keep a fixed random subset of this size (same seed, same blocks)
+    per_repo: keep a fixed random subset of this size in each repository
+    default_branch_only: only merges on the default branch (the most reliable resolutions)
+    max_tokens: only blocks whose prompt is at most this long (n_tokens in index.csv)
     """
     wanted_repos = None if repos == "all" else set(repos)
     wanted_ids = None if blocks == "all" else set(blocks)
@@ -96,11 +100,21 @@ def load_blocks(repos="all", blocks="all", sample: int | None = None, seed: int 
                     continue
                 if wanted_ids is not None and rec["id"] not in wanted_ids:
                     continue
+                if default_branch_only and not rec.get("on_default_branch"):
+                    continue
+                if max_tokens is not None and rec.get("n_tokens", 0) > max_tokens:
+                    continue
                 examples.append(Example.from_record(rec))
     if wanted_ids is not None:
         missing = sorted(wanted_ids - {ex.id for ex in examples})
         if missing:
             raise ValueError(f"block ids not found: {', '.join(missing)} (ids are in dataset/index.csv)")
+    if per_repo is not None:
+        by_repo: dict[str, list[Example]] = {}
+        for ex in examples:
+            by_repo.setdefault(ex.repo, []).append(ex)
+        examples = [ex for repo in sorted(by_repo)
+                    for ex in random.Random(f"{seed}:{repo}").sample(by_repo[repo], min(per_repo, len(by_repo[repo])))]
     if sample is not None and sample < len(examples):
         examples = random.Random(seed).sample(examples, sample)
     return examples

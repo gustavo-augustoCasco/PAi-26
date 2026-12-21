@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -224,71 +225,124 @@ class Reply:
 
 
 class Model:
-    """OpenRouter. One instance serves every model ID, prompt and lambda of a run.
+    """OpenRouter. One instance serves every model ID, prompt and lambda of a run, and can be
+    used from several threads at once.
 
-    cache: file where every answer is kept as soon as it arrives, so a run
-    stopped by an error resumes without paying twice. Temperature is 0.
+    cache:   file where every answer is kept as soon as it arrives, so a run stopped by an
+             error resumes without paying twice. Temperature is 0.
+    catalog: prices and abilities of the models (budget.fetch_catalog()). With it, models
+             that can answer without thinking are asked to (thinking tokens are paid as answer
+             tokens), and a request's worst-case cost is known before it is sent.
+    budget:  budget.Budget. Every attempt, retries included, is reserved against it first.
+             Needs the catalog.
     Only public code may be sent (the dataset is), never the client's.
     """
 
     def __init__(self, cache: str | Path | None = None, requests_per_minute: float = 20,
                  max_tokens: int = 2048, max_retries: int = 6, timeout: float = 120,
-                 url: str = OPENROUTER_URL, key: str | None = None):
+                 url: str = OPENROUTER_URL, key: str | None = None,
+                 catalog: dict | None = None, budget=None):
         target = urllib.parse.urlsplit(url)
         if target.scheme != "https" and target.hostname not in ("127.0.0.1", "localhost"):
             raise ValueError("the key is only sent over https")
+        if budget is not None and catalog is None:
+            raise ValueError("a budget needs the catalog, to know what a request can cost")
         self.url, self._key = url, key
-        self.min_interval = 60.0 / requests_per_minute if requests_per_minute else 0.0
+        self.catalog, self.budget = catalog, budget
+        self.min_interval = 60.0 / requests_per_minute if requests_per_minute else 0.0   # per model ID
         self.max_tokens, self.max_retries, self.timeout = max_tokens, max_retries, timeout
         self._opener = urllib.request.build_opener(_NoRedirect)
-        self._last_call = 0.0
+        self._lock = threading.Lock()
+        self._next_slot: dict[str, float] = {}
         self.calls = 0                     # requests really sent (cache hits not counted)
         self.cost = 0.0                    # $ spent by this instance
         self.cache_path = Path(cache) if cache else None
         self._cache: dict[str, str] = {}
+        self._paid: dict[str, float] = {}  # $ paid for each cached answer
+        self.cache_paid = 0.0              # $ paid for the answers in the cache, over every run
         if self.cache_path and self.cache_path.exists():
             for line in self.cache_path.read_text(encoding="utf-8").splitlines():
                 if line.strip():
                     rec = json.loads(line)
                     self._cache[rec["key"]] = rec["text"]
+                    self._paid[rec["key"]] = float(rec.get("cost") or 0)
+                    self.cache_paid += self._paid[rec["key"]]
 
     def solve(self, ex, model: str, prompt: str = DEFAULT_PROMPT, lam: float = 2.0) -> Reply:
         """The model's answer for this block, as sent (see as_snippet to score it)."""
         return self.ask(model, build_prompt(prompt, ex, lam))
 
+    def key(self, model: str, messages: list[dict]) -> str:
+        """Identifies a request in the cache: same model, messages and answer limit, same answer."""
+        return hashlib.sha256(json.dumps([model, messages, self.max_tokens]).encode("utf-8")).hexdigest()
+
+    def cached(self, model: str, messages: list[dict]) -> str | None:
+        return self._cache.get(self.key(model, messages))
+
+    def paid(self, model: str, messages: list[dict]) -> float:
+        """What the cached answer to this request cost ($0 if it is not cached)."""
+        return self._paid.get(self.key(model, messages), 0.0)
+
     def ask(self, model: str, messages: list[dict]) -> Reply:
-        cache_key = hashlib.sha256(json.dumps([model, messages, self.max_tokens]).encode("utf-8")).hexdigest()
+        cache_key = self.key(model, messages)
         if cache_key in self._cache:
             return Reply(self._cache[cache_key])
         text, cost = self._call(model, messages)
-        self._cache[cache_key] = text
-        self.cost += cost
-        if self.cache_path:
-            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.cache_path, "a", encoding="utf-8") as f:
-                f.write(json.dumps({"key": cache_key, "model": model, "text": text, "cost": cost},
-                                   ensure_ascii=False) + "\n")
+        with self._lock:
+            self._cache[cache_key] = text
+            self._paid[cache_key] = cost
+            self.cost += cost
+            self.cache_paid += cost
+            if self.cache_path:
+                self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+                with open(self.cache_path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"key": cache_key, "model": model, "text": text, "cost": cost},
+                                       ensure_ascii=False) + "\n")
         return Reply(text, cost)
+
+    def worst_case(self, model: str, messages: list[dict]) -> float:
+        """The most one attempt can cost: the whole prompt plus the longest answer allowed
+        (thinking tokens count inside that limit)."""
+        from budget import approx_tokens
+        price = self.catalog[model]
+        return price.cost(sum(approx_tokens(m["content"]) for m in messages) + 20, self.max_tokens)
+
+    def _wait_turn(self, model: str) -> None:
+        """Paces the requests to each model ID."""
+        with self._lock:
+            now = time.monotonic()
+            slot = max(now, self._next_slot.get(model, 0.0))
+            self._next_slot[model] = slot + self.min_interval
+        if slot > now:
+            time.sleep(slot - now)
 
     def _call(self, model: str, messages: list[dict]) -> tuple[str, float]:
         if self._key is None:
             self._key = load_key()
-        body = json.dumps({"model": model, "messages": messages, "max_tokens": self.max_tokens,
-                           "temperature": 0.0, "usage": {"include": True}}).encode("utf-8")
+        payload = {"model": model, "messages": messages, "max_tokens": self.max_tokens,
+                   "temperature": 0.0, "usage": {"include": True}}
+        price = self.catalog.get(model) if self.catalog is not None else None
+        if self.catalog is not None and price is None:
+            raise RuntimeError(f"{model} is not in OpenRouter's model list (check the ID)")
+        if price is not None and price.can_stop_thinking:
+            payload["reasoning"] = {"effort": "none"}
+        body = json.dumps(payload).encode("utf-8")
         headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}",
                    "X-Title": "PAi-26 MergeSolver"}     # names the app on OpenRouter's activity page
+        worst = self.worst_case(model, messages) if price is not None else 0.0
         for attempt in range(self.max_retries + 1):
             last = attempt == self.max_retries
-            wait = self._last_call + self.min_interval - time.monotonic()
-            if wait > 0:
-                time.sleep(wait)
-            self._last_call = time.monotonic()
-            self.calls += 1
+            self._wait_turn(model)
+            reservation = self.budget.reserve(worst) if self.budget is not None else 0.0
+            charged = worst          # what is counted if OpenRouter cannot tell: the worst case
+            with self._lock:
+                self.calls += 1
             try:
                 request = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
                 with self._opener.open(request, timeout=self.timeout) as response:
                     data = json.loads(response.read().decode("utf-8"))
             except urllib.error.HTTPError as exc:
+                charged = 0.0        # refused requests are not billed
                 if last or not (exc.code == 429 or exc.code >= 500):
                     detail = exc.read().decode("utf-8", "replace")[:300]
                     raise RuntimeError(f"OpenRouter error {exc.code}: {detail}") from None
@@ -296,10 +350,16 @@ class Model:
                 time.sleep(float(pause) if pause.replace(".", "", 1).isdigit() else min(60.0, 2.0 ** attempt))
                 continue
             except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError) as exc:
+                # the request may have been processed and billed: the worst case stays counted
                 if last:
                     raise RuntimeError(f"OpenRouter unreachable: {exc}") from None
                 time.sleep(min(60.0, 2.0 ** attempt))
                 continue
+            finally:
+                if self.budget is not None:
+                    self.budget.settle(reservation, charged)
+                    reservation = 0.0
+            usage = data.get("usage") or {}
             if "error" in data or not data.get("choices"):
                 # OpenRouter can answer 200 with an error inside (the upstream provider failed)
                 error = data.get("error")
@@ -308,9 +368,20 @@ class Model:
                     raise RuntimeError(f"OpenRouter error {code}: {json.dumps(data)[:300]}")
                 time.sleep(min(60.0, 2.0 ** attempt))
                 continue
-            cost = float((data.get("usage") or {}).get("cost") or 0)
+            cost = self._charged(usage, price, worst)
+            if self.budget is not None:              # replace the worst case by the real charge
+                self.budget.settle(0.0, cost - worst)
             return data["choices"][0]["message"].get("content") or "", cost
         raise AssertionError("unreachable")
+
+    @staticmethod
+    def _charged(usage: dict, price, worst: float) -> float:
+        """What OpenRouter charged; from the token counts if it gave no cost; else the worst case."""
+        if usage.get("cost") is not None:
+            return float(usage["cost"])
+        if price is not None and "prompt_tokens" in usage and "completion_tokens" in usage:
+            return price.cost(int(usage["prompt_tokens"]), int(usage["completion_tokens"]))
+        return worst if price is not None else 0.0
 
 
 # --------------------------------------------------------------------------

@@ -296,10 +296,132 @@ def test_grid_runs_every_combination(monkeypatch):
     with pytest.raises(SystemExit, match="unknown prompt"):
         grid.runs()
 
-    easy, model = example(right=BASE, resolution=LEFT), FakeModel()
-    rows = solver.run_one(grid.Run("a/model", "baseline", 2.0, True), [easy, EX], model)
+    easy = example(right=BASE, resolution=LEFT)
+    model = Model(requests_per_minute=0, key="sk-or-v1-test")
+    model._cache[model.key("a/model", build_prompt("baseline", EX, 2.0))] = answer(RESOLUTION)
+    with_model = grid.Run("a/model", "baseline", 2.0, True)
+    rows = solver.score([with_model], [easy, EX], model)
     assert [(r["solved_by"], r["category"]) for r in rows] == [("sans_ia", "text_identical"),
                                                                ("model", "text_identical")]
-    line = solver.summary_line(grid.Run(None, "baseline", 2.0, False), solver.run_one(
-        grid.Run(None, "baseline", 2.0, False), [easy, EX], model))
+    alone = grid.Run(None, "baseline", 2.0, False)
+    line = solver.summary_line(alone, solver.score([alone], [easy, EX], model))
     assert line["abstained"] == 1.0 and line["net_score"] == 0.0 and line["by_sans_ia"] == 0
+
+
+# ------------------------------------------------------------------ budget
+
+from budget import Budget, BudgetExceeded, Price  # noqa: E402
+
+
+def test_budget_reserves_the_worst_case_first():
+    b = Budget(max_usd=1.0, max_calls=10)
+    r = b.reserve(0.6)
+    with pytest.raises(BudgetExceeded):          # 0.6 in flight + 0.6 could pass 1.0: refused
+        b.reserve(0.6)
+    b.settle(r, 0.1)                             # it really cost 0.1
+    b.reserve(0.6)
+    assert b.calls == 2 and b.spent == pytest.approx(0.1)
+    capped = Budget(max_usd=100, max_calls=1)
+    capped.reserve(0.01)
+    with pytest.raises(BudgetExceeded, match="call cap"):
+        capped.reserve(0.01)
+
+
+# the fake server charges $0.25 per answer; with these prices one request's worst case is about $0.41
+PRICE = {"some/model": Price(1e-6, 2e-4, can_stop_thinking=True), "plain/model": Price(1e-6, 2e-4)}
+
+
+def test_model_stops_before_the_budget_and_turns_thinking_off(tmp_path, fake_openrouter):
+    url, calls, statuses = fake_openrouter
+    budget = Budget(max_usd=0.5, max_calls=100)
+    model = Model(requests_per_minute=0, url=url, key="sk-or-v1-test", catalog=PRICE, budget=budget)
+    model.solve(EX, "some/model")
+    assert budget.spent == pytest.approx(0.25) and budget.reserved == 0   # the real charge, from usage.cost
+    with pytest.raises(BudgetExceeded):                                   # 0.25 + 0.41 > 0.5: not sent
+        model.solve(EX, "some/model", prompt="short", lam=1.0)
+    assert len(calls) == 1 and budget.calls == 1
+
+
+def test_reasoning_is_turned_off_only_where_allowed(fake_openrouter):
+    url, calls, statuses = fake_openrouter
+    bodies = []
+    model = Model(requests_per_minute=0, url=url, key="sk-or-v1-test", catalog=PRICE)
+    import urllib.request as ur
+    real = model._opener.open
+    model._opener.open = lambda req, timeout: (bodies.append(json.loads(req.data)), real(req, timeout=timeout))[1]
+    model.solve(EX, "some/model")
+    model.solve(EX, "plain/model")
+    assert bodies[0]["reasoning"] == {"effort": "none"} and "reasoning" not in bodies[1]
+    with pytest.raises(RuntimeError, match="not in OpenRouter's model list"):
+        model.solve(EX, "unknown/model")
+
+
+def test_unknown_cost_counts_as_the_worst_case():
+    price = PRICE["plain/model"]
+    assert Model._charged({"cost": 0.002}, price, 0.9) == 0.002
+    assert Model._charged({"prompt_tokens": 1000, "completion_tokens": 100}, price, 0.9) == pytest.approx(0.021)
+    assert Model._charged({}, price, 0.9) == 0.9
+
+
+def test_a_grid_stopped_by_the_budget_keeps_what_it_got(fake_openrouter, monkeypatch):
+    url, calls, statuses = fake_openrouter
+    monkeypatch.setattr(grid, "MODELS", ["some/model", "plain/model"])
+    monkeypatch.setattr(grid, "PROMPTS", ["baseline", "cost_aware"])
+    monkeypatch.setattr(grid, "LAMBDAS", [1.0, 2.0])
+    monkeypatch.setattr(grid, "SANS_IA", [True])
+    runs = grid.runs()
+    model = Model(requests_per_minute=0, url=url, key="sk-or-v1-test", catalog=PRICE)
+    requests = solver.plan(runs, [EX], model)
+    # baseline does not mention lambda: asked once for both lambdas; cost_aware once per lambda
+    assert len(requests) == 2 * (1 + 2)
+    assert {r["model"] for r in requests.values()} == {"some/model", "plain/model"}
+    model.budget = Budget(max_usd=0.8, max_calls=100)      # room for 2 answers at $0.25 (+ a $0.41 worst case)
+    status = solver.fetch(requests, model, workers=1, progress=False)
+    assert status["stopped_by"] and status["answered"] == 2 and len(calls) == 2
+    assert model.calls == 2 and model.budget.spent == pytest.approx(0.5)
+    order = solver.interleave(requests)                      # a stop leaves every model some answers
+    assert {requests[k]["model"] for k in order[:2]} == {"some/model", "plain/model"}
+    rows = solver.score(runs, [EX], model)
+    # the two answers are the baseline of each model, used at both lambdas: 4 rows answered of 8
+    assert [r["category"] for r in rows].count("not_run") == 4
+    line = solver.summary_line(runs[0], [r for r in rows if r["model"] == runs[0].model
+                                         and r["prompt"] == runs[0].prompt and r["lam"] == runs[0].lam])
+    assert line["not_run"] + line["blocks"] == 1
+
+
+def _row(model, bid, category, code="", cost=0.01, by="model", lam=2.0):
+    return {"model": model, "prompt": "v2plus", "lam": lam, "sans_ia": True, "id": bid,
+            "solved_by": by, "category": category, "cost_usd": cost,
+            "answer": fenced(code) if code else ""}
+
+
+def test_cascade_policies_from_paid_answers():
+    import cascade
+    good, bad = "x = 1\n", "x = 2\n"
+    rows = [
+        # block 1: A right, B right (same code, other spacing), C wrong
+        _row("a", 1, "text_identical", good), _row("b", 1, "normalized_identical", "x  =  1\n"),
+        _row("c", 1, "different", bad),
+        # block 2: A abstains, B wrong, C right
+        _row("a", 2, "conflict_kept", "keep"), _row("b", 2, "different", bad), _row("c", 2, "text_identical", good),
+        # block 3: solved by Sans IA for everyone, costs nothing
+        *[_row(m, 3, "text_identical", good, cost=0.0, by="sans_ia") for m in "abc"],
+    ]
+    lines = {l["policy"]: l for l in cascade.analyze(rows)}
+    assert lines["a"]["correct"] == pytest.approx(2 / 3) and lines["a"]["abstained"] == pytest.approx(1 / 3)
+    # A > C: C is asked only on block 2, where A abstained
+    assert lines["a > c"]["correct"] == 1.0 and lines["a > c"]["cost_usd"] == pytest.approx(0.03)
+    # A + B agree on block 1 only (spacing ignored); block 2 abstains
+    assert lines["a + b"]["correct"] == pytest.approx(2 / 3) and lines["a + b"]["wrong"] == 0
+    # A + B > C: disagree on block 2, so C answers it
+    assert lines["a + b > c"]["correct"] == 1.0
+    # 2 of 3 on block 2: B and C disagree, A abstains: no majority, abstain
+    assert lines["2 of 3"]["correct"] == pytest.approx(2 / 3) and lines["2 of 3"]["wrong"] == 0
+    assert lines["a"]["net_score"] == pytest.approx(2 / 3)
+
+
+def test_cascade_skips_blocks_a_model_did_not_answer():
+    import cascade
+    rows = [_row("a", 1, "text_identical", "x = 1\n"), _row("b", 1, "not_run"),
+            _row("a", 2, "text_identical", "x = 1\n"), _row("b", 2, "text_identical", "x = 1\n")]
+    assert {l["blocks"] for l in cascade.analyze(rows)} == {1}
