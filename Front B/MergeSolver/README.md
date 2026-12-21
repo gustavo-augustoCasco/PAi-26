@@ -14,7 +14,8 @@ the resolution the developer actually committed. The conflicts come from
 | `arch.py` | The architecture: `SansIA` (rules), `Model` (OpenRouter), `Solver` (both together) |
 | `prompt.yaml` | Every prompt, by name. `baseline` is the default |
 | `grid.py` | The run: which models, prompts, lambdas and blocks. **This is the file you edit** |
-| `solver.py` | Runs the grid, scores, writes the results |
+| `solver.py` | Runs the grid, scores, writes the results (`--dry-run`: cost estimate, sends nothing) |
+| `budget.py` | Live OpenRouter prices, and the hard caps in $ and in calls of a paid run |
 | `data.py` | Reads the blocks of the dataset |
 | `scoring.py` | The automatic checks, the categories, the metrics |
 | `demo.ipynb` | The same pipeline step by step, on two conflicts of one repository |
@@ -70,6 +71,37 @@ The full dataset is about 48 million prompt tokens (an estimate), plus the answe
 model's price and start with `SAMPLE`.
 
 **Only public data** may be sent to OpenRouter (the dataset is), never the client's code.
+
+## Running the grid on GitHub Actions
+
+For a big grid, or from a phone: the workflow **Merge grid** (`.github/workflows/merge-grid.yml`)
+runs `solver.py` on GitHub's machines. It never starts by itself.
+
+1. Once: add the OpenRouter key as a repository secret named `LLM_API_KEY`
+   (Settings → Secrets and variables → Actions). The workflow gives it to the code as
+   `OPENROUTER_API_KEY`, only in the step that runs the grid.
+2. Actions → **Merge grid** → **Run workflow**. `dry_run` is ticked by default: the run shows,
+   on its page, how many requests the grid needs and their expected and worst-case cost, and sends
+   nothing.
+3. Run it again with `dry_run` unticked. `max_usd` and `max_calls` can only lower the caps of `grid.py`.
+4. The results are the artifact **merge-grid-N** at the bottom of the run's page; the main
+   tables are also on the page itself.
+
+**How the spending stays under control:**
+
+- Before each request, its worst possible cost (the whole prompt plus the longest answer allowed,
+  2048 tokens, thinking included) is reserved against the cap. A request that might not fit is never
+  sent, so the cap holds even with 24 requests in flight. Retries count too.
+- The cap is also lowered to what is left on the key's own limit, read from OpenRouter (free).
+- A prompt that does not mention λ is the same request at every λ: it is sent once.
+- Models that can answer without thinking are asked to: thinking tokens are paid as answer tokens.
+- Every answer is cached as soon as it arrives, and the cache is kept between runs: a run stopped
+  by a cap, an error or a timeout continues where it stopped, and nothing is paid twice.
+- A block whose answer never came is `not_run`, left out of the metrics rather than counted as wrong.
+
+As committed, `grid.py` is 8 cheap models × 7 prompts × 4 λ on 150 blocks (15 from each of 10
+repositories, merges on the default branch, prompts up to 1 500 tokens): 13 952 requests,
+**about $7 expected** at the prices of 21/12/2026, hard cap $15.
 
 ## Sans IA
 
