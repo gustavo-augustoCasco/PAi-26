@@ -94,24 +94,28 @@ runs `solver.py` on GitHub's machines. It never starts by itself.
 - Before each request, its worst possible cost (the whole prompt plus the longest answer allowed,
   2048 tokens, thinking included) is reserved against the cap. A request that might not fit is never
   sent, so the cap holds even with 24 requests in flight. Retries count too.
-- The cap is also lowered to what is left on the key's own limit, read from OpenRouter (free).
+- The cap is also lowered to what is left on the key's own limit, and to what is left of
+  `grid.TOTAL_USD` ($25 for every run together) given what the key has spent, both read from
+  OpenRouter (free).
 - A prompt that does not mention λ is the same request at every λ: it is sent once.
 - Models that can answer without thinking are asked to: thinking tokens are paid as answer tokens.
 - Every answer is cached as soon as it arrives, and the cache is kept between runs: a run stopped
   by a cap, an error or a timeout continues where it stopped, and nothing is paid twice.
 - A block whose answer never came is `not_run`, left out of the metrics rather than counted as wrong.
 
-### Spending the $50 in stages
+### Spending $25 in stages
 
 Each stage decides what the next one buys. Answers are cached, so a later stage never pays again
-for an answer it already has.
+for an answer it already has. `grid.TOTAL_USD` ($25) holds for every run together: before a paid
+run, the solver reads what the key has spent so far and lowers the run's cap to what is left.
 
 | Stage | About | What runs | What it decides |
 | --- | ---: | --- | --- |
 | 0. Pilot (committed) | $2 | 8 cheap models + Sonnet × v2plus, v2plus_lam at λ 0.5 and 2; one block from each of the 172 repositories | Real cost per request, failing models, whether λ in the prompt changes abstention, which combinations beat the best single model |
-| 1. Screen | $8 | The best models and combinations, more blocks | The top 3 |
-| 2. Deepen | $15 | Top 3 on 1 500 new blocks | The finalist and its abstention policy per λ |
-| 3. Confirm | $10 | The finalist on 2 000 blocks never used before | The number to report |
+| 1. Screen | $5 | The best models and combinations, more blocks | The top 3 |
+| 2. Deepen | $8 | Top 3 on about 800 new blocks | The finalist and its abstention policy per λ |
+| 3. Confirm | $6 | The finalist on about 1 500 blocks never used before | The number to report |
+| Reserve | $4 | Reruns, one follow-up | |
 
 Every paid run also scores, for free, the combinations of its models (`cascade.py`): a model
 asked only when another abstains, two models that must agree, a third one asked when they don't

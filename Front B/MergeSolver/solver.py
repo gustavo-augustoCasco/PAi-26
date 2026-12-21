@@ -36,7 +36,7 @@ from pathlib import Path
 import cascade
 import grid
 from arch import PROMPTS, Model, SansIA, as_snippet, build_prompt, fenced, load_key
-from budget import Budget, BudgetExceeded, approx_tokens, fetch_catalog, key_limit_remaining
+from budget import Budget, BudgetExceeded, approx_tokens, fetch_catalog, key_status
 from scoring import classify, summarize
 
 RUNS = Path(__file__).resolve().parent / "runs"
@@ -303,15 +303,23 @@ def main(argv=None) -> int:
                          "make it smaller in grid.py (models, prompts, PER_REPO, MAX_TOKENS).")
     key = load_key()
     try:
-        remaining = key_limit_remaining(key)
+        remaining, used = key_status(key)
     except Exception as exc:                         # the run is still capped by max_usd
-        print(f"Could not read the key's remaining limit ({type(exc).__name__}); capping at ${max_usd:.2f}")
-        remaining = None
+        print(f"Could not read the key's limit and spending ({type(exc).__name__})")
+        remaining, used = None, None
     if remaining is not None:
         print(f"The key has ${remaining:.2f} left on its limit")
         max_usd = min(max_usd, remaining - SAFETY_USD)
-        if max_usd <= 0:
-            raise SystemExit("The key has no budget left.")
+    # every run together stays under grid.TOTAL_USD: what the key has spent, or at least what
+    # the answers in the cache cost when OpenRouter cannot say
+    spent_before = max(used or 0.0, model.cache_paid)
+    print(f"${spent_before:.2f} spent so far, of the ${grid.TOTAL_USD:.2f} for every run together")
+    max_usd = min(max_usd, grid.TOTAL_USD - spent_before - SAFETY_USD)
+    if max_usd <= 0:
+        raise SystemExit(f"No budget left: ${spent_before:.2f} spent of the ${grid.TOTAL_USD:.2f} for every run.")
+    if expected > max_usd:
+        raise SystemExit(f"The grid is expected to cost ${expected:.2f}, above the ${max_usd:.2f} left: "
+                         "make it smaller in grid.py.")
     model.budget = Budget(max_usd, args.max_calls)
     print(f"Hard caps: ${max_usd:.2f}, {args.max_calls} calls, {args.workers} requests at once\n")
 

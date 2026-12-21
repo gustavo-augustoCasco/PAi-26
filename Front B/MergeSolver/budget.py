@@ -68,11 +68,12 @@ def fetch_catalog(url: str = MODELS_URL) -> dict[str, Price]:
     return catalog
 
 
-def key_limit_remaining(key: str, url: str = KEY_URL) -> float | None:
-    """$ left on this key's own limit, or None when the key has no limit. Costs nothing."""
+def key_status(key: str, url: str = KEY_URL) -> tuple[float | None, float | None]:
+    """($ left on this key's own limit, $ this key has spent so far), None where OpenRouter does
+    not say. Costs nothing."""
     data = _get_json(url, key).get("data") or {}
-    remaining = data.get("limit_remaining")
-    return None if remaining is None else float(remaining)
+    remaining, usage = data.get("limit_remaining"), data.get("usage")
+    return (None if remaining is None else float(remaining), None if usage is None else float(usage))
 
 
 class Budget:

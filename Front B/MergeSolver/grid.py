@@ -48,7 +48,10 @@ MAX_TOKENS = 1500                # None, or skip blocks whose prompt is longer (
 SAMPLE = None                    # None, or the size of a random subset of the selection
 SEED = 0
 
-# Spending limits of a paid run (solver.py --max-usd / --max-calls can lower them, never raise them).
+# Spending limits. TOTAL_USD is for every run together: a run may only spend what the key has
+# not spent yet below it. MAX_USD and MAX_CALLS are per run (solver.py --max-usd / --max-calls
+# can lower them, never raise them).
+TOTAL_USD = 25.0                 # the whole project, all stages
 MAX_USD = 5.0                    # hard cap in $: a request whose worst case does not fit is not sent
 MAX_CALLS = 4000                 # hard cap on API calls, retries included
 WORKERS = 24                     # requests in flight at once (each model ID paced separately)
